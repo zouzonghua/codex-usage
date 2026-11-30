@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
+	"time"
 )
 
 const helpText = `Usage: %s <command>
@@ -229,14 +231,29 @@ func printAllStatuses(output io.Writer, s store, client *http.Client) error {
 		if account.id == "system" {
 			path = s.active
 		}
-		status, err := quotaForLogin(account.login, client, func(account login) (login, error) {
-			return renewAt(s, path, account)
+		credentials := account.login
+		status, err := quotaForLogin(credentials, client, func(account login) (login, error) {
+			updated, err := renewAt(s, path, account)
+			if err == nil {
+				credentials = updated
+			}
+			return updated, err
 		})
 		if err != nil {
 			fmt.Fprintf(output, "  Quota unavailable: %v\n", err)
 			failed++
 			continue
 		}
+		detailsClient := *client
+		if detailsClient.Timeout == 0 || detailsClient.Timeout > 8*time.Second {
+			detailsClient.Timeout = 8 * time.Second
+		}
+		resets := "unavailable"
+		if count, err := resetCount(&detailsClient, credentials); err == nil {
+			resets = strconv.Itoa(count)
+		}
+		fmt.Fprintf(output, "  Plan: %s\n  Reset credits: %s\n  Subscription expires: %s\n",
+			first(status.plan, "unavailable"), resets, localStatusTime(subscriptionExpiry(&detailsClient, credentials)))
 		printWindow(output, "  5-hour", status.Primary)
 		printWindow(output, "  Weekly", status.Secondary)
 	}
@@ -251,5 +268,17 @@ func printWindow(output io.Writer, name string, window *quotaWindow) {
 		fmt.Fprintf(output, "%s: unavailable\n", name)
 		return
 	}
-	fmt.Fprintf(output, "%s: %d%% remaining (resets: %s)\n", name, window.Remaining, first(window.ResetAt, "unknown"))
+	fmt.Fprintf(output, "%s: %d%% remaining (resets: %s)\n", name, window.Remaining, localResetTime(window.ResetAt))
+}
+
+func localResetTime(value string) string {
+	reset, _ := time.Parse(time.RFC3339, value)
+	return localStatusTime(reset)
+}
+
+func localStatusTime(value time.Time) string {
+	if value.IsZero() {
+		return "unavailable"
+	}
+	return value.Local().Format("2006-01-02 15:04:05 MST (-07:00)")
 }

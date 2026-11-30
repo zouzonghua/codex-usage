@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,7 +16,8 @@ import (
 	"time"
 )
 
-const usageURL = "https://chatgpt.com/backend-api/wham/usage"
+const usageBaseURL = "https://chatgpt.com/backend-api"
+const usageURL = usageBaseURL + "/wham/usage"
 
 var usageClient = &http.Client{
 	Timeout: 20 * time.Second,
@@ -30,6 +32,7 @@ type quotaWindow struct {
 }
 
 type quotaStatus struct {
+	plan      string
 	Account   string       `json:"account"`
 	Primary   *quotaWindow `json:"primary,omitempty"`
 	Secondary *quotaWindow `json:"secondary,omitempty"`
@@ -39,10 +42,10 @@ type httpStatus int
 
 func (s httpStatus) Error() string { return fmt.Sprintf("quota request failed (HTTP %d)", s) }
 
-func requestUsage(client *http.Client, account login) (quotaStatus, error) {
-	request, err := http.NewRequest(http.MethodGet, usageURL, nil)
+func requestQuotaJSON(client *http.Client, account login, endpoint string, destination any) error {
+	request, err := http.NewRequest(http.MethodGet, endpoint, nil)
 	if err != nil {
-		return quotaStatus{}, err
+		return err
 	}
 	request.Header.Set("Authorization", "Bearer "+account.token)
 	request.Header.Set("User-Agent", "CodexUsage")
@@ -52,22 +55,79 @@ func requestUsage(client *http.Client, account login) (quotaStatus, error) {
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return quotaStatus{}, errors.New("could not reach the quota service")
+		return errors.New("could not reach the quota service")
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return quotaStatus{}, httpStatus(response.StatusCode)
+		return httpStatus(response.StatusCode)
 	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(destination); err != nil {
+		return errors.New("invalid quota response")
+	}
+	return nil
+}
+
+func requestUsage(client *http.Client, account login) (quotaStatus, error) {
 	var payload struct {
+		Plan   string `json:"plan_type"`
 		Limits struct {
 			Primary   rawWindow `json:"primary_window"`
 			Secondary rawWindow `json:"secondary_window"`
 		} `json:"rate_limit"`
 	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&payload); err != nil {
-		return quotaStatus{}, errors.New("invalid quota response")
+	if err := requestQuotaJSON(client, account, usageURL, &payload); err != nil {
+		return quotaStatus{}, err
 	}
-	return quotaStatus{account.label("current"), payload.Limits.Primary.window(), payload.Limits.Secondary.window()}, nil
+	return quotaStatus{
+		Account: account.label("current"), plan: payload.Plan,
+		Primary: payload.Limits.Primary.window(), Secondary: payload.Limits.Secondary.window(),
+	}, nil
+}
+
+func resetCount(client *http.Client, account login) (int, error) {
+	var response struct {
+		Available json.Number `json:"available_count"`
+		Credits   []struct {
+			Status string `json:"status"`
+		} `json:"credits"`
+	}
+	if err := requestQuotaJSON(client, account, usageBaseURL+"/wham/rate-limit-reset-credits", &response); err != nil {
+		return 0, err
+	}
+	if response.Available == "" && response.Credits == nil {
+		return 0, errors.New("reset count unavailable")
+	}
+	listed := 0
+	for _, credit := range response.Credits {
+		if credit.Status == "available" {
+			listed++
+		}
+	}
+	available, _ := response.Available.Int64()
+	return max(listed, int(available)), nil
+}
+
+func subscriptionExpiry(client *http.Client, account login) time.Time {
+	if account.workspace == "" {
+		return time.Time{}
+	}
+	var response struct {
+		ActiveUntil json.RawMessage `json:"active_until"`
+	}
+	query := url.Values{"account_id": {account.workspace}}
+	if err := requestQuotaJSON(client, account, usageBaseURL+"/subscriptions?"+query.Encode(), &response); err != nil {
+		return time.Time{}
+	}
+	var date string
+	if json.Unmarshal(response.ActiveUntil, &date) == nil && date != "" {
+		expiry, _ := time.Parse(time.RFC3339Nano, date)
+		return expiry
+	}
+	var seconds float64
+	if json.Unmarshal(response.ActiveUntil, &seconds) == nil && seconds > 0 {
+		return time.Unix(int64(seconds), 0)
+	}
+	return time.Time{}
 }
 
 type rawWindow struct {
@@ -85,7 +145,7 @@ func (r rawWindow) window() *quotaWindow {
 		if seconds > 100_000_000_000 {
 			seconds /= 1000
 		}
-		window.ResetAt = time.Unix(seconds, 0).UTC().Format(time.RFC3339)
+		window.ResetAt = time.Unix(seconds, 0).Local().Format(time.RFC3339)
 	}
 	return window
 }
