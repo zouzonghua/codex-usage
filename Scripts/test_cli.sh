@@ -76,8 +76,22 @@ cat > "$fixture/bin/codex" <<'DEVICE'
 set -eu
 test "$*" = '-c cli_auth_credentials_store="file" login --device-auth'
 test -z "${OPENAI_API_KEY:-}"
+case "$CODEX_HOME" in
+    "$XDG_DATA_HOME/CodexUsage/.device-login-"*) ;;
+    *) exit 1 ;;
+esac
+if [ "$(uname -s)" = Linux ]; then
+    mode="$(stat -c '%a' "$CODEX_HOME")"
+else
+    mode="$(stat -f '%Lp' "$CODEX_HOME")"
+fi
+test "$mode" = 700
 printf '%s\n' "$CODEX_HOME" > "$LOGIN_HOME_LOG"
 cp "$LOGIN_FIXTURE" "$CODEX_HOME/auth.json"
+if [ "${LOGIN_CANCEL:-0}" = 1 ]; then
+    kill -TERM "$PPID"
+    exec sleep 30
+fi
 test "${LOGIN_FAIL:-0}" = 0
 DEVICE
 chmod +x "$fixture/bin/codex"
@@ -85,9 +99,23 @@ if LOGIN_FAIL=1 "$cli" login; then
     echo "Expected failed device login to reject staged credentials" >&2
     exit 1
 fi
+test -s "$LOGIN_HOME_LOG"
 test ! -e "$(cat "$LOGIN_HOME_LOG")"
 if "$cli" accounts | grep -q "gamma@example.test"; then
     echo "Failed login unexpectedly saved an account" >&2
+    exit 1
+fi
+cmp "$CODEX_HOME/auth.json" "$fixture/other/auth.json"
+rm "$LOGIN_HOME_LOG"
+if LOGIN_CANCEL=1 "$cli" login; then
+    echo "Expected cancelled device login to reject staged credentials" >&2
+    exit 1
+fi
+test -s "$LOGIN_HOME_LOG"
+test ! -e "$(cat "$LOGIN_HOME_LOG")"
+cmp "$CODEX_HOME/auth.json" "$fixture/other/auth.json"
+if "$cli" accounts | grep -q "gamma@example.test"; then
+    echo "Cancelled login unexpectedly saved an account" >&2
     exit 1
 fi
 OPENAI_API_KEY=fixture "$cli" login
