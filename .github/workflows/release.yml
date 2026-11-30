@@ -32,24 +32,45 @@ jobs:
 
   build-linux:
     name: Build Linux CLI assets
+    needs: release-please
+    outputs:
+      beta_tag: ${{ steps.beta.outputs.tag }}
+      beta_version: ${{ steps.beta.outputs.marketing_version }}
+      beta_skip: ${{ steps.beta.outputs.skip }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve beta version
+        if: needs.release-please.outputs.release_created != 'true'
+        id: beta
+        shell: bash
+        run: bash Scripts/resolve_beta_version.sh
+
       - uses: actions/setup-go@v5
+        if: steps.beta.outputs.skip != 'true'
         with:
           go-version-file: Sources/LinuxCLI/go.mod
           cache: false
 
       - name: Package and verify Linux CLI
+        if: steps.beta.outputs.skip != 'true'
+        env:
+          RELEASE_TAG: ${{ needs.release-please.outputs.tag_name || steps.beta.outputs.tag }}
         shell: bash
         run: |
+          test -n "$RELEASE_TAG"
           bash Scripts/package_linux_cli.sh
+          test "$(dist/codex-usage-linux --version)" = "$RELEASE_TAG"
           bash Scripts/test_cli.sh "$PWD/dist/codex-usage-linux"
 
       - uses: actions/upload-artifact@v4
+        if: steps.beta.outputs.skip != 'true'
         with:
           name: linux-cli
           path: |
@@ -123,7 +144,7 @@ jobs:
   build-beta:
     name: Build beta release
     needs: [release-please, build-linux]
-    if: needs.release-please.outputs.release_created != 'true'
+    if: needs.release-please.outputs.release_created != 'true' && needs.build-linux.outputs.beta_skip != 'true'
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -132,38 +153,28 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Resolve beta version
-        id: beta
-        shell: bash
-        run: ./Scripts/resolve_beta_version.sh
-
       - name: Show toolchain
-        if: steps.beta.outputs.skip != 'true'
         run: |
           sw_vers
           swift --version
 
       - name: Run tests
-        if: steps.beta.outputs.skip != 'true'
         run: swift test
 
       - name: Build release binary
-        if: steps.beta.outputs.skip != 'true'
         run: swift build -c release
 
       - name: Package DMG
-        if: steps.beta.outputs.skip != 'true'
         env:
           BUILD_NUMBER: ${{ github.run_number }}
-          ARTIFACT_LABEL: ${{ steps.beta.outputs.tag }}
-          MARKETING_VERSION: ${{ steps.beta.outputs.marketing_version }}
+          ARTIFACT_LABEL: ${{ needs.build-linux.outputs.beta_tag }}
+          MARKETING_VERSION: ${{ needs.build-linux.outputs.beta_version }}
           BIN_DIR: ${{ github.workspace }}/.build/arm64-apple-macosx/release
         run: ./Scripts/package_app.sh
 
       - name: Generate and verify SHA256
-        if: steps.beta.outputs.skip != 'true'
         env:
-          RELEASE_TAG: ${{ steps.beta.outputs.tag }}
+          RELEASE_TAG: ${{ needs.build-linux.outputs.beta_tag }}
         shell: bash
         run: |
           set -euo pipefail
@@ -175,15 +186,13 @@ jobs:
           )
 
       - uses: actions/download-artifact@v4
-        if: steps.beta.outputs.skip != 'true'
         with:
           name: linux-cli
           path: dist
 
       - name: Create Git tag
-        if: steps.beta.outputs.skip != 'true'
         env:
-          RELEASE_TAG: ${{ steps.beta.outputs.tag }}
+          RELEASE_TAG: ${{ needs.build-linux.outputs.beta_tag }}
         shell: bash
         run: |
           set -euo pipefail
@@ -195,10 +204,9 @@ jobs:
           fi
 
       - name: Create GitHub Beta Pre-release
-        if: steps.beta.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.beta.outputs.tag }}
+          RELEASE_TAG: ${{ needs.build-linux.outputs.beta_tag }}
         shell: bash
         run: |
           set -euo pipefail

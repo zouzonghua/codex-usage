@@ -53,6 +53,18 @@ cu help switch
 cu status --json
 ```
 
+安装支持自更新的版本后，可以直接更新当前运行的 `cu`：
+
+```sh
+cu --version
+cu update
+cu update --beta
+cu update --check
+cu update --beta --check
+```
+
+`update` 默认使用正式版，`--beta` 选择 Beta，`--check` 只查询。只有更新的版本才会安装。CLI 下载 ELF 和 SHA256 校验文件，验证后原子替换当前可执行文件。更新需要对安装目录有写权限，账号和凭据不参与更新。
+
 Linux CLI 用 Go 构建，下载后可以直接运行。它通过 ChatGPT 的默认服务地址查询额度，续期时调用官方 Codex CLI。源码构建可用 `bash Scripts/package_linux_cli.sh`。
 
 添加账号时，运行 `cu login` 并完成设备授权，再运行 `cu accounts` 和 `cu switch <id>`。添加只归档凭据，当前登录保持不变。

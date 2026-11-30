@@ -16,6 +16,8 @@ const helpText = `Usage: %s <command>
   login [id]            Add or reauthorize a login via device authentication
   remove <id>           Remove a saved login
   switch <id>           Activate a saved login
+  update [--beta] [--check]  Update this executable or check for a release
+  --version             Print the installed version
   help [command]        Show general or command-specific help
 
 For automation, use status --json and accounts to find switch IDs.
@@ -27,6 +29,7 @@ var commandHelp = map[string]string{
 	"import":   "import [codex-home]\nImport the directory's auth.json. Defaults to CODEX_HOME or ~/.codex.",
 	"login":    "login [id]\nAdd an account without switching, or reauthorize an ID from accounts.",
 	"remove":   "remove <id>\nRemove a saved login. Switch away from the account first.",
+	"update":   "update [--beta] [--check]\nUse the stable channel by default. Select Beta with --beta or check without installing with --check.",
 	"switch":   "switch <id>\nActivate an ID from accounts, then start a new Codex session.",
 }
 
@@ -54,6 +57,13 @@ func run(name string, args []string) error {
 			return nil
 		}
 		return errors.New("unknown help topic; run --help")
+	}
+	if len(args) == 1 && command == "--version" {
+		fmt.Println(version)
+		return nil
+	}
+	if command == "update" {
+		return runUpdate(args[1:])
 	}
 	if err := validateArgs(args); err != nil {
 		return err
