@@ -17,7 +17,7 @@ const helpText = `Usage: %s <command>
   import [codex-home]   Save a ChatGPT login from auth.json
   login [--browser] [id]  Add or reauthorize a login
   remove <id>           Remove a saved login
-  switch <id>           Activate a saved login
+  switch <id> [--close-codex]  Activate a saved login
   update [--beta] [--check]  Update this executable or check for a release
   --version             Print the installed version
   help [command]        Show general or command-specific help
@@ -32,7 +32,7 @@ var commandHelp = map[string]string{
 	"login":    "login [--browser] [id]\nAdd an account without switching, or reauthorize an ID from accounts. Use --browser for browser authorization; the default is a device code.",
 	"remove":   "remove <id>\nRemove a saved login. Switch away from the account first.",
 	"update":   "update [--beta] [--check]\nUse the stable channel by default. Select Beta with --beta or check without installing with --check.",
-	"switch":   "switch <id>\nActivate an ID from accounts, then start a new Codex session.",
+	"switch":   "switch <id> [--close-codex]\nActivate an ID from accounts. With --close-codex, send SIGTERM to your Codex processes and wait up to 5 seconds. A timeout aborts the switch.",
 }
 
 func main() {
@@ -115,6 +115,14 @@ func run(name string, args []string) error {
 	case "remove":
 		return s.removeSaved(args[1])
 	case "switch":
+		if len(args) == 3 {
+			if err := s.switchTargetAvailable(args[1]); err != nil {
+				return err
+			}
+			if err := closeCodex(); err != nil {
+				return err
+			}
+		}
 		account, err := s.activate(args[1])
 		if err != nil {
 			return err
@@ -142,7 +150,11 @@ func validateArgs(args []string) error {
 		if len(args) <= 2 {
 			return nil
 		}
-	case "switch", "remove":
+	case "switch":
+		if len(args) == 2 || (len(args) == 3 && args[2] == "--close-codex") {
+			return nil
+		}
+	case "remove":
 		if len(args) == 2 {
 			return nil
 		}

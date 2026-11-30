@@ -279,6 +279,21 @@ func (s store) archive(account login) (string, error) {
 	return id, writeAuth(s.profilePath(id), account.data, nil)
 }
 
+// Validate the target and current file before closing any running sessions.
+func (s store) switchTargetAvailable(id string) error {
+	if id != "system" {
+		if _, err := s.savedByID(id); err != nil {
+			return err
+		}
+	}
+	data, err := readAuth(s.active)
+	if err != nil || (data == nil && id != "system") {
+		return err
+	}
+	_, err = parseLogin(data)
+	return err
+}
+
 func (s store) activate(id string) (login, error) {
 	current, err := readAuth(s.active)
 	if err != nil {
