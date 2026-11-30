@@ -55,6 +55,10 @@ cu status --json
 
 Linux CLI 用 Go 构建，下载后可以直接运行。它通过 ChatGPT 的默认服务地址查询额度，续期时调用官方 Codex CLI。源码构建可用 `bash Scripts/package_linux_cli.sh`。
 
+添加账号时，运行 `cu login` 并完成设备授权，再运行 `cu accounts` 和 `cu switch <id>`。添加只归档凭据，当前登录保持不变。
+
+用 `cu login <id>` 重新授权指定账号。CLI 会核对账号和工作区，`system` 表示当前登录。用 `cu remove <id>` 删除已保存账号，删除当前账号前需先切走。
+
 `import` 默认保存当前登录，也可以导入指定目录中的 `auth.json`。账号 ID 从 `accounts` 获取，`*` 标记当前文件中的账号。导入和查询需要 ChatGPT OAuth 登录。
 
 在 Linux 上，账号归档默认保存在 `~/.local/share/CodexUsage`。将 `XDG_DATA_HOME` 设为绝对路径时，归档保存在 `$XDG_DATA_HOME/CodexUsage`。

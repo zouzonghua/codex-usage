@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -159,16 +158,7 @@ func runCodexRefresh(directory string) error {
 	defer cancel()
 	command := exec.CommandContext(ctx, "codex", "-c", `cli_auth_credentials_store="file"`, "app-server", "--listen", "stdio://")
 	command.Dir = directory
-	for _, entry := range os.Environ() {
-		key, _, _ := strings.Cut(entry, "=")
-		switch key {
-		case "CODEX_HOME", "CODEX_ACCESS_TOKEN", "CODEX_API_KEY", "OPENAI_API_KEY",
-			"OPENAI_IDENTITY_TOKEN_FILE", "OPENAI_FEDERATION_RULE_ID":
-			continue
-		}
-		command.Env = append(command.Env, entry)
-	}
-	command.Env = append(command.Env, "CODEX_HOME="+directory)
+	command.Env = isolatedCodexEnv(directory)
 	input, err := command.StdinPipe()
 	if err != nil {
 		return err

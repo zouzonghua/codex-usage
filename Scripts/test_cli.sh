@@ -64,3 +64,52 @@ rm "$CODEX_HOME/auth.json"
 "$cli" switch "$beta_id"
 cmp "$CODEX_HOME/auth.json" "$fixture/other/auth.json"
 "$cli" import
+
+mkdir -p "$fixture/bin" "$fixture/login"
+make_login gamma "$fixture/login"
+export LOGIN_FIXTURE="$fixture/login/auth.json"
+export LOGIN_HOME_LOG="$fixture/device-home"
+export PATH="$fixture/bin:$PATH"
+cat > "$fixture/bin/codex" <<'DEVICE'
+#!/bin/sh
+set -eu
+test "$*" = '-c cli_auth_credentials_store="file" login --device-auth'
+test -z "${OPENAI_API_KEY:-}"
+printf '%s\n' "$CODEX_HOME" > "$LOGIN_HOME_LOG"
+cp "$LOGIN_FIXTURE" "$CODEX_HOME/auth.json"
+test "${LOGIN_FAIL:-0}" = 0
+DEVICE
+chmod +x "$fixture/bin/codex"
+if LOGIN_FAIL=1 "$cli" login; then
+    echo "Expected failed device login to reject staged credentials" >&2
+    exit 1
+fi
+test ! -e "$(cat "$LOGIN_HOME_LOG")"
+if "$cli" accounts | grep -q "gamma@example.test"; then
+    echo "Failed login unexpectedly saved an account" >&2
+    exit 1
+fi
+OPENAI_API_KEY=fixture "$cli" login
+test ! -e "$(cat "$LOGIN_HOME_LOG")"
+cmp "$CODEX_HOME/auth.json" "$fixture/other/auth.json"
+gamma_id="$("$cli" accounts | awk '$2 == "gamma@example.test" {print $1}')"
+"$cli" login
+test "$("$cli" accounts | awk '$2 == "gamma@example.test" {print $1}')" = "$gamma_id"
+gamma_auth="$XDG_DATA_HOME/CodexUsage/accounts/$gamma_id/auth.json"
+if LOGIN_FIXTURE="$fixture/alpha.json" "$cli" login "$gamma_id"; then
+    echo 'Expected reauthorization to reject a different account' >&2
+    exit 1
+fi
+test ! -e "$(cat "$LOGIN_HOME_LOG")"
+cmp "$gamma_auth" "$LOGIN_FIXTURE"
+sed 's/\.fake"/.renewed"/' "$LOGIN_FIXTURE" > "$fixture/reauthorized.json"
+LOGIN_FIXTURE="$fixture/reauthorized.json" "$cli" login "$gamma_id"
+cmp "$gamma_auth" "$fixture/reauthorized.json"
+cmp "$CODEX_HOME/auth.json" "$fixture/other/auth.json"
+if "$cli" remove "$beta_id"; then
+    echo 'Expected remove to reject the active account' >&2
+    exit 1
+fi
+"$cli" remove "$gamma_id"
+test ! -e "$gamma_auth"
+cmp "$CODEX_HOME/auth.json" "$fixture/other/auth.json"
