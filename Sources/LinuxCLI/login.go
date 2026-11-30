@@ -40,7 +40,23 @@ func (s store) savedByID(id string) (login, error) {
 	return login{}, errors.New("unknown account ID; run accounts to list IDs")
 }
 
-func (s store) deviceLogin(id string) (result error) {
+func (s store) loginWithArgs(args []string) error {
+	var id string
+	browser := false
+	for _, arg := range args {
+		switch {
+		case arg == "--browser" && !browser:
+			browser = true
+		case arg != "" && !strings.HasPrefix(arg, "-") && id == "":
+			id = arg
+		default:
+			return errors.New("invalid login arguments; run login --help")
+		}
+	}
+	return s.authorizeLogin(id, browser)
+}
+
+func (s store) authorizeLogin(id string, browser bool) (result error) {
 	var target login
 	path := s.active
 	if id != "" {
@@ -73,16 +89,20 @@ func (s store) deviceLogin(id string) (result error) {
 	}()
 	ctx, cancel := context.WithTimeout(signals, 5*time.Minute)
 	defer cancel()
-	command := exec.CommandContext(ctx, "codex", "-c", `cli_auth_credentials_store="file"`, "login", "--device-auth")
+	args := []string{"-c", `cli_auth_credentials_store="file"`, "login"}
+	if !browser {
+		args = append(args, "--device-auth")
+	}
+	command := exec.CommandContext(ctx, "codex", args...)
 	command.Dir = directory
 	command.Env = isolatedCodexEnv(directory)
 	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr
 	err = command.Run()
 	if ctx.Err() != nil {
-		return fmt.Errorf("device login interrupted: %w", ctx.Err())
+		return fmt.Errorf("login interrupted: %w", ctx.Err())
 	}
 	if err != nil {
-		return fmt.Errorf("codex device login failed: %w", err)
+		return fmt.Errorf("codex login failed: %w", err)
 	}
 	data, err := readAuth(filepath.Join(directory, "auth.json"))
 	if err != nil {
@@ -93,7 +113,7 @@ func (s store) deviceLogin(id string) (result error) {
 		return err
 	}
 	if !account.expiry.IsZero() && !account.expiry.After(time.Now()) {
-		return errors.New("device login returned expired credentials")
+		return errors.New("login returned expired credentials")
 	}
 	if id == "" {
 		id, err = s.archive(account)
@@ -104,10 +124,10 @@ func (s store) deviceLogin(id string) (result error) {
 		return nil
 	}
 	if !target.matches(account) {
-		return errors.New("device login returned a different account or workspace")
+		return errors.New("login returned a different account or workspace")
 	}
 	if account.olderThan(target) {
-		return errors.New("device login returned stale credentials")
+		return errors.New("login returned stale credentials")
 	}
 	if err := writeAuth(path, account.data, target.data); err != nil {
 		return err

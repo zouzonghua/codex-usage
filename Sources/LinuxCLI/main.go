@@ -13,7 +13,7 @@ const helpText = `Usage: %s <command>
   status [--json]       Query the active login's quota
   accounts              List account IDs; * marks the active login
   import [codex-home]   Save a ChatGPT login from auth.json
-  login [id]            Add or reauthorize a login via device authentication
+  login [--browser] [id]  Add or reauthorize a login
   remove <id>           Remove a saved login
   switch <id>           Activate a saved login
   update [--beta] [--check]  Update this executable or check for a release
@@ -27,7 +27,7 @@ var commandHelp = map[string]string{
 	"status":   "status [--json]\nQuery remaining quota and reset times. Use --json for automation.",
 	"accounts": "accounts\nList IDs and account names. A leading * marks the active login.",
 	"import":   "import [codex-home]\nImport the directory's auth.json. Defaults to CODEX_HOME or ~/.codex.",
-	"login":    "login [id]\nAdd an account without switching, or reauthorize an ID from accounts.",
+	"login":    "login [--browser] [id]\nAdd an account without switching, or reauthorize an ID from accounts. Use --browser for browser authorization; the default is a device code.",
 	"remove":   "remove <id>\nRemove a saved login. Switch away from the account first.",
 	"update":   "update [--beta] [--check]\nUse the stable channel by default. Select Beta with --beta or check without installing with --check.",
 	"switch":   "switch <id>\nActivate an ID from accounts, then start a new Codex session.",
@@ -111,10 +111,7 @@ func run(name string, args []string) error {
 		}
 		fmt.Printf("Saved %s\n", account.label(id))
 	case "login":
-		if len(args) == 2 {
-			return s.deviceLogin(args[1])
-		}
-		return s.deviceLogin("")
+		return s.loginWithArgs(args[1:])
 	case "remove":
 		return s.removeSaved(args[1])
 	case "switch":
@@ -139,7 +136,9 @@ func validateArgs(args []string) error {
 		if len(args) == 1 {
 			return nil
 		}
-	case "import", "login":
+	case "login":
+		return nil
+	case "import":
 		if len(args) <= 2 {
 			return nil
 		}
