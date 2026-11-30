@@ -79,6 +79,8 @@ ssh -o ExitOnForwardFailure=yes -L localhost:1455:localhost:1455 user@debian-hos
 
 用 `cu login <id>` 重新授权指定账号。CLI 会核对账号和工作区，`system` 表示当前登录。用 `cu remove <id>` 删除已保存账号，删除当前账号前需先切走。
 
+`cu status` 按账号显示额度，当前账号前加 `*`。脚本可继续用 `cu status --json` 获取当前账号的额度。
+
 `cu switch <id> --close-codex` 会向当前用户的 Codex 进程发送 `SIGTERM`，最多等待 5 秒。若仍有进程未退出，命令会列出 PID 并保留当前凭据。
 
 `import` 默认保存当前登录，也可以导入指定目录中的 `auth.json`。账号 ID 从 `accounts` 获取，`*` 标记当前文件中的账号。导入和查询需要 ChatGPT OAuth 登录。

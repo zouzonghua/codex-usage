@@ -85,18 +85,26 @@ func TestQuotaRefreshRetriesOnce(t *testing.T) {
 func TestCodexRefreshValidatesBeforeWriting(t *testing.T) {
 	for _, test := range []struct {
 		name, suffix, email string
-		success             bool
+		success, saved      bool
 	}{
-		{"renew", "updated", "user@example.test", true},
-		{"unchanged token", "original", "user@example.test", false},
-		{"different account", "updated", "other@example.test", false},
+		{"renew", "updated", "user@example.test", true, false},
+		{"renew saved only", "updated", "user@example.test", true, true},
+		{"unchanged token", "original", "user@example.test", false, false},
+		{"different account", "updated", "other@example.test", false, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()
 			s := store{active: filepath.Join(dir, "auth.json"), root: dir}
 			original := authFixture("original", "user@example.test")
 			updated := authFixture(test.suffix, test.email)
-			if err := writeAuth(s.active, original, nil); err != nil {
+			path := s.active
+			if test.saved {
+				path = s.profilePath("f3cd6acf-4d44-4cfa-ad17-3f162d30ecc7")
+				if err := writeAuth(s.active, authFixture("active", "active@example.test"), nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := writeAuth(path, original, nil); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.WriteFile(filepath.Join(dir, "updated.json"), updated, 0600); err != nil {
@@ -130,7 +138,7 @@ printf '%s\n' '{"id":2,"result":{"account":{"type":"chatgpt"}}}'
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = renew(s, account)
+			_, err = renewAt(s, path, account)
 			if (err == nil) != test.success {
 				t.Fatalf("unexpected renewal result: %v", err)
 			}
@@ -138,10 +146,55 @@ printf '%s\n' '{"id":2,"result":{"account":{"type":"chatgpt"}}}'
 			if test.success {
 				expected = updated
 			}
-			data, err := readAuth(s.active)
+			data, err := readAuth(path)
 			if err != nil || string(data) != string(expected) {
-				t.Fatal("active credentials do not match expected contents")
+				t.Fatal("target credentials do not match expected contents")
+			}
+			if test.saved {
+				current, err := readAuth(s.active)
+				if err != nil || string(current) != string(authFixture("active", "active@example.test")) {
+					t.Fatal("renewing a saved account modified the active login")
+				}
 			}
 		})
+	}
+}
+
+func TestStatusQueriesCurrentAndSavedAccounts(t *testing.T) {
+	dir := t.TempDir()
+	s := store{active: filepath.Join(dir, "auth.json"), root: dir}
+	active := authFixture("active", "active@example.test")
+	if err := writeAuth(s.active, active, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range [][]byte{active, authFixture("saved", "saved@example.test")} {
+		account, err := parseLogin(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.archive(account); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var queried []string
+	client := &http.Client{Transport: transportFunc(func(request *http.Request) (*http.Response, error) {
+		token := request.Header.Get("Authorization")
+		queried = append(queried, token[strings.LastIndex(token, ".")+1:])
+		status := http.StatusOK
+		if len(queried) == 1 {
+			status = http.StatusForbidden
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+	})}
+	var output strings.Builder
+	err := printAllStatuses(&output, s, client)
+	lines := output.String()
+	if !strings.HasPrefix(lines, "* active@example.test (system)\n") ||
+		!strings.Contains(lines, "\n  saved@example.test (") || strings.Count(lines, "* ") != 1 {
+		t.Fatalf("wrong account markers: %s", lines)
+	}
+	if strings.Join(queried, ",") != "active,saved" || err == nil || err.Error() != "quota unavailable for 1 of 2 accounts" {
+		t.Fatalf("unexpected queried accounts or result: %v, %v", queried, err)
 	}
 }
