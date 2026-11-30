@@ -122,7 +122,8 @@ if "$cli" accounts | grep -q "gamma@example.test"; then
     echo "Cancelled login unexpectedly saved an account" >&2
     exit 1
 fi
-LOGIN_BROWSER=1 OPENAI_API_KEY=fixture "$cli" login --browser
+LOGIN_BROWSER=1 OPENAI_API_KEY=fixture "$cli" login --browser 2>"$fixture/browser-hint"
+grep -F "ssh -N -o ExitOnForwardFailure=yes -L localhost:1455:localhost:1455 -- '$(id -un)@$(hostname)'" "$fixture/browser-hint"
 test ! -e "$(cat "$LOGIN_HOME_LOG")"
 cmp "$CODEX_HOME/auth.json" "$fixture/other/auth.json"
 gamma_id="$("$cli" accounts | awk '$2 == "gamma@example.test" {print $1}')"
