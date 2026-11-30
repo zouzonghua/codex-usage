@@ -40,7 +40,7 @@ func (s store) savedByID(id string) (login, error) {
 	return login{}, errors.New("unknown account ID; run accounts to list IDs")
 }
 
-func (s store) deviceLogin(id string) error {
+func (s store) deviceLogin(id string) (result error) {
 	var target login
 	path := s.active
 	if id != "" {
@@ -62,11 +62,15 @@ func (s store) deviceLogin(id string) error {
 
 	signals, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	directory, err := os.MkdirTemp("", "codex-usage-login-")
+	directory, err := os.MkdirTemp(s.root, ".device-login-")
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(directory)
+	defer func() {
+		if err := os.RemoveAll(directory); err != nil {
+			result = errors.Join(result, fmt.Errorf("clean up temporary login credentials: %w", err))
+		}
+	}()
 	ctx, cancel := context.WithTimeout(signals, 5*time.Minute)
 	defer cancel()
 	command := exec.CommandContext(ctx, "codex", "-c", `cli_auth_credentials_store="file"`, "login", "--device-auth")
