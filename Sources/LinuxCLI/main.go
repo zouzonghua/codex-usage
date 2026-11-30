@@ -13,6 +13,8 @@ const helpText = `Usage: %s <command>
   status [--json]       Query the active login's quota
   accounts              List account IDs; * marks the active login
   import [codex-home]   Save a ChatGPT login from auth.json
+  login [id]            Add or reauthorize a login via device authentication
+  remove <id>           Remove a saved login
   switch <id>           Activate a saved login
   help [command]        Show general or command-specific help
 
@@ -23,6 +25,8 @@ var commandHelp = map[string]string{
 	"status":   "status [--json]\nQuery remaining quota and reset times. Use --json for automation.",
 	"accounts": "accounts\nList IDs and account names. A leading * marks the active login.",
 	"import":   "import [codex-home]\nImport the directory's auth.json. Defaults to CODEX_HOME or ~/.codex.",
+	"login":    "login [id]\nAdd an account without switching, or reauthorize an ID from accounts.",
+	"remove":   "remove <id>\nRemove a saved login. Switch away from the account first.",
 	"switch":   "switch <id>\nActivate an ID from accounts, then start a new Codex session.",
 }
 
@@ -96,6 +100,13 @@ func run(name string, args []string) error {
 			return err
 		}
 		fmt.Printf("Saved %s\n", account.label(id))
+	case "login":
+		if len(args) == 2 {
+			return s.deviceLogin(args[1])
+		}
+		return s.deviceLogin("")
+	case "remove":
+		return s.removeSaved(args[1])
 	case "switch":
 		account, err := s.activate(args[1])
 		if err != nil {
@@ -118,11 +129,11 @@ func validateArgs(args []string) error {
 		if len(args) == 1 {
 			return nil
 		}
-	case "import":
+	case "import", "login":
 		if len(args) <= 2 {
 			return nil
 		}
-	case "switch":
+	case "switch", "remove":
 		if len(args) == 2 {
 			return nil
 		}
