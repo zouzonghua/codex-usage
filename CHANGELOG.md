@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github.com/zouzonghua/codex-usage/compare/v0.5.0...v0.5.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* 提示浏览器登录的 SSH 转发命令 ([#36](https://github.com/zouzonghua/codex-usage/issues/36)) ([a656914](https://github.com/zouzonghua/codex-usage/commit/a65691483f0444fbb18706e19d4dc2d350c19301))
+
 ## [0.5.0](https://github.com/zouzonghua/codex-usage/compare/v0.4.1...v0.5.0) (2026-11-30)
 
 
