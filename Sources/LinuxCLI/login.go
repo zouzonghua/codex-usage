@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -90,7 +91,9 @@ func (s store) authorizeLogin(id string, browser bool) (result error) {
 	ctx, cancel := context.WithTimeout(signals, 5*time.Minute)
 	defer cancel()
 	args := []string{"-c", `cli_auth_credentials_store="file"`, "login"}
-	if !browser {
+	if browser {
+		printBrowserLoginHint()
+	} else {
 		args = append(args, "--device-auth")
 	}
 	command := exec.CommandContext(ctx, "codex", args...)
@@ -134,6 +137,19 @@ func (s store) authorizeLogin(id string, browser bool) (result error) {
 	}
 	fmt.Printf("Reauthorized %s (%s)\n", account.label(id), id)
 	return nil
+}
+
+func printBrowserLoginHint() {
+	destination := "user@debian-host"
+	account, accountErr := user.Current()
+	hostname, hostErr := os.Hostname()
+	if accountErr == nil && hostErr == nil && account.Username != "" && hostname != "" {
+		destination = account.Username + "@" + hostname
+	}
+	quoted := "'" + strings.ReplaceAll(destination, "'", "'\\''") + "'"
+	fmt.Fprintf(os.Stderr, "If you are on SSH, open a new terminal on the computer with your browser and run:\n"+
+		"  ssh -N -o ExitOnForwardFailure=yes -L localhost:1455:localhost:1455 -- %s\n"+
+		"Use your usual SSH hostname or alias if needed. Keep the tunnel open and open the login URL in your browser.\n", quoted)
 }
 
 func (s store) removeSaved(id string) error {
