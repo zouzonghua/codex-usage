@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/zouzonghua/codex-usage/compare/v0.3.2...v0.4.0) (2026-11-30)
+
+
+### Features
+
+* 支持 Linux CLI 自更新 ([#31](https://github.com/zouzonghua/codex-usage/issues/31)) ([b467edb](https://github.com/zouzonghua/codex-usage/commit/b467edbcc155c6a467e6e9f6797a290148e17b74))
+* 支持 Linux CLI 设备登录和删除账号 ([#29](https://github.com/zouzonghua/codex-usage/issues/29)) ([770c3a8](https://github.com/zouzonghua/codex-usage/commit/770c3a8ae648dbae11a5bc9caaf6cf534d733d25))
+
 ## [0.3.2](https://github.com/zouzonghua/codex-usage/compare/v0.3.1...v0.3.2) (2026-11-27)
 
 
