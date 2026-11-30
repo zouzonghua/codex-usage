@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type transportFunc func(*http.Request) (*http.Response, error)
@@ -74,7 +75,7 @@ func TestQuotaRefreshRetriesOnce(t *testing.T) {
 				return
 			}
 			if err != nil || result.Account != "user@example.test" ||
-				result.Primary == nil || *result.Primary != (quotaWindow{75, "2027-01-15T08:00:00Z"}) ||
+				result.Primary == nil || *result.Primary != (quotaWindow{75, time.Unix(1800000000, 0).Local().Format(time.RFC3339)}) ||
 				result.Secondary == nil || result.Secondary.Remaining != 90 {
 				t.Fatalf("unexpected quota: %+v, %v", result, err)
 			}
@@ -161,6 +162,9 @@ printf '%s\n' '{"id":2,"result":{"account":{"type":"chatgpt"}}}'
 }
 
 func TestStatusQueriesCurrentAndSavedAccounts(t *testing.T) {
+	previousLocation := time.Local
+	time.Local = time.FixedZone("CST", 8*3600)
+	t.Cleanup(func() { time.Local = previousLocation })
 	dir := t.TempDir()
 	s := store{active: filepath.Join(dir, "auth.json"), root: dir}
 	active := authFixture("active", "active@example.test")
@@ -180,12 +184,30 @@ func TestStatusQueriesCurrentAndSavedAccounts(t *testing.T) {
 	var queried []string
 	client := &http.Client{Transport: transportFunc(func(request *http.Request) (*http.Response, error) {
 		token := request.Header.Get("Authorization")
-		queried = append(queried, token[strings.LastIndex(token, ".")+1:])
-		status := http.StatusOK
-		if len(queried) == 1 {
-			status = http.StatusForbidden
+		account := token[strings.LastIndex(token, ".")+1:]
+		if request.Header.Get("ChatGPT-Account-Id") != "workspace" {
+			t.Fatal("missing account workspace")
 		}
-		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+		status := http.StatusOK
+		var body string
+		switch request.URL.Path {
+		case "/backend-api/wham/usage":
+			queried = append(queried, account)
+			if account == "active" {
+				status = http.StatusForbidden
+			}
+			body = `{"plan_type":"pro","rate_limit":{"primary_window":{"used_percent":25,"reset_at":1800000000}}}`
+		case "/backend-api/wham/rate-limit-reset-credits":
+			body = `{"available_count":1,"credits":[{"status":"available"},{"status":"available"},{"status":"used"}]}`
+		case "/backend-api/subscriptions":
+			if request.URL.Query().Get("account_id") != "workspace" {
+				t.Fatal("missing subscription workspace")
+			}
+			body = `{"active_until":"2027-01-15T08:00:00.123Z"}`
+		default:
+			t.Fatal("unexpected quota endpoint")
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
 	var output strings.Builder
 	err := printAllStatuses(&output, s, client)
@@ -194,6 +216,15 @@ func TestStatusQueriesCurrentAndSavedAccounts(t *testing.T) {
 		!strings.Contains(lines, "\n  saved@example.test (") || strings.Count(lines, "* ") != 1 {
 		t.Fatalf("wrong account markers: %s", lines)
 	}
+	for _, expected := range []string{
+		"Plan: pro", "Reset credits: 2", "Subscription expires: 2027-01-15 16:00:00 CST (+08:00)",
+		"5-hour: 75% remaining (resets: 2027-01-15 16:00:00 CST (+08:00))",
+	} {
+		if !strings.Contains(lines, expected) {
+			t.Fatalf("missing %q in status: %s", expected, lines)
+		}
+	}
+
 	if strings.Join(queried, ",") != "active,saved" || err == nil || err.Error() != "quota unavailable for 1 of 2 accounts" {
 		t.Fatalf("unexpected queried accounts or result: %v, %v", queried, err)
 	}
