@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/zouzonghua/codex-usage/compare/v0.4.0...v0.4.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* 将设备登录凭据暂存在私有目录 ([#32](https://github.com/zouzonghua/codex-usage/issues/32)) ([91c17c5](https://github.com/zouzonghua/codex-usage/commit/91c17c5de0f5a9de71772d2f273eacf8e56a6b62))
+
 ## [0.4.0](https://github.com/zouzonghua/codex-usage/compare/v0.3.2...v0.4.0) (2026-11-30)
 
 
