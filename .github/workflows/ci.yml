@@ -70,3 +70,6 @@ jobs:
         run: |
           set -euo pipefail
           bash Scripts/test_cli.sh "$PWD/dist/codex-usage-linux"
+
+      - name: Verify SIGTERM switching in an isolated Linux PID namespace
+        run: sudo unshare --fork --pid --mount-proc bash Scripts/test_close_codex.sh "$PWD/dist/codex-usage-linux"

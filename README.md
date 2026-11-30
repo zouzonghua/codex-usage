@@ -79,6 +79,8 @@ ssh -o ExitOnForwardFailure=yes -L localhost:1455:localhost:1455 user@debian-hos
 
 用 `cu login <id>` 重新授权指定账号。CLI 会核对账号和工作区，`system` 表示当前登录。用 `cu remove <id>` 删除已保存账号，删除当前账号前需先切走。
 
+`cu switch <id> --close-codex` 会向当前用户的 Codex 进程发送 `SIGTERM`，最多等待 5 秒。若仍有进程未退出，命令会列出 PID 并保留当前凭据。
+
 `import` 默认保存当前登录，也可以导入指定目录中的 `auth.json`。账号 ID 从 `accounts` 获取，`*` 标记当前文件中的账号。导入和查询需要 ChatGPT OAuth 登录。
 
 在 Linux 上，账号归档默认保存在 `~/.local/share/CodexUsage`。将 `XDG_DATA_HOME` 设为绝对路径时，归档保存在 `$XDG_DATA_HOME/CodexUsage`。
