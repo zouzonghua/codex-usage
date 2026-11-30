@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/zouzonghua/codex-usage/compare/v0.4.1...v0.5.0) (2026-11-30)
+
+
+### Features
+
+* 支持 Linux CLI 浏览器授权 ([#34](https://github.com/zouzonghua/codex-usage/issues/34)) ([7249360](https://github.com/zouzonghua/codex-usage/commit/72493609b8beb53012c8d14373328a31a9ad7526))
+
 ## [0.4.1](https://github.com/zouzonghua/codex-usage/compare/v0.4.0...v0.4.1) (2026-11-30)
 
 
