@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.0](https://github.com/zouzonghua/codex-usage/compare/v0.5.1...v0.6.0) (2026-11-30)
+
+
+### Features
+
+* 展示账号套餐与订阅状态 ([#41](https://github.com/zouzonghua/codex-usage/issues/41)) ([b0d4d22](https://github.com/zouzonghua/codex-usage/commit/b0d4d22861011243e34a1a5ab6871093ad8250fd))
+* 支持切换账号前关闭 Codex 会话 ([#39](https://github.com/zouzonghua/codex-usage/issues/39)) ([58ca82c](https://github.com/zouzonghua/codex-usage/commit/58ca82c918031181b75c199008c2712ab7655bd6))
+* 显示所有 Codex 账号额度 ([#38](https://github.com/zouzonghua/codex-usage/issues/38)) ([7aa8575](https://github.com/zouzonghua/codex-usage/commit/7aa85751041c34f3e4ff6659ba1c6a6c9d779999))
+
 ## [0.5.1](https://github.com/zouzonghua/codex-usage/compare/v0.5.0...v0.5.1) (2026-11-30)
 
 
