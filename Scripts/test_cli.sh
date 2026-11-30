@@ -74,7 +74,11 @@ export PATH="$fixture/bin:$PATH"
 cat > "$fixture/bin/codex" <<'DEVICE'
 #!/bin/sh
 set -eu
-test "$*" = '-c cli_auth_credentials_store="file" login --device-auth'
+if [ "${LOGIN_BROWSER:-0}" = 1 ]; then
+    test "$*" = '-c cli_auth_credentials_store="file" login'
+else
+    test "$*" = '-c cli_auth_credentials_store="file" login --device-auth'
+fi
 test -z "${OPENAI_API_KEY:-}"
 case "$CODEX_HOME" in
     "$XDG_DATA_HOME/CodexUsage/.device-login-"*) ;;
@@ -107,7 +111,7 @@ if "$cli" accounts | grep -q "gamma@example.test"; then
 fi
 cmp "$CODEX_HOME/auth.json" "$fixture/other/auth.json"
 rm "$LOGIN_HOME_LOG"
-if LOGIN_CANCEL=1 "$cli" login; then
+if LOGIN_BROWSER=1 LOGIN_CANCEL=1 "$cli" login --browser; then
     echo "Expected cancelled device login to reject staged credentials" >&2
     exit 1
 fi
@@ -118,7 +122,7 @@ if "$cli" accounts | grep -q "gamma@example.test"; then
     echo "Cancelled login unexpectedly saved an account" >&2
     exit 1
 fi
-OPENAI_API_KEY=fixture "$cli" login
+LOGIN_BROWSER=1 OPENAI_API_KEY=fixture "$cli" login --browser
 test ! -e "$(cat "$LOGIN_HOME_LOG")"
 cmp "$CODEX_HOME/auth.json" "$fixture/other/auth.json"
 gamma_id="$("$cli" accounts | awk '$2 == "gamma@example.test" {print $1}')"
@@ -132,7 +136,7 @@ fi
 test ! -e "$(cat "$LOGIN_HOME_LOG")"
 cmp "$gamma_auth" "$LOGIN_FIXTURE"
 sed 's/\.fake"/.renewed"/' "$LOGIN_FIXTURE" > "$fixture/reauthorized.json"
-LOGIN_FIXTURE="$fixture/reauthorized.json" "$cli" login "$gamma_id"
+LOGIN_BROWSER=1 LOGIN_FIXTURE="$fixture/reauthorized.json" "$cli" login "$gamma_id" --browser
 cmp "$gamma_auth" "$fixture/reauthorized.json"
 cmp "$CODEX_HOME/auth.json" "$fixture/other/auth.json"
 if "$cli" remove "$beta_id"; then
