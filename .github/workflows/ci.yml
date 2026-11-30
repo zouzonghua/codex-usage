@@ -54,12 +54,16 @@ jobs:
           go-version-file: Sources/LinuxCLI/go.mod
           cache: false
 
-      - name: Test quota and credential renewal
+      - name: Test Linux CLI
         working-directory: Sources/LinuxCLI
         run: go test ./...
 
-      - name: Package CLI and verify ELF and SHA256
-        run: bash Scripts/package_linux_cli.sh
+      - name: Package CLI and verify ELF, version and SHA256
+        env:
+          RELEASE_TAG: v0.0.0-beta.1
+        run: |
+          bash Scripts/package_linux_cli.sh
+          test "$(dist/codex-usage-linux --version)" = "$RELEASE_TAG"
 
       - name: Verify CLI with isolated credentials
         shell: bash
