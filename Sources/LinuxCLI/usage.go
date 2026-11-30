@@ -99,9 +99,16 @@ func fetchQuota(s store, client *http.Client, refresh func(store, login) (login,
 	if err != nil {
 		return quotaStatus{}, err
 	}
+	return quotaForLogin(account, client, func(account login) (login, error) {
+		return refresh(s, account)
+	})
+}
+
+func quotaForLogin(account login, client *http.Client, refresh func(login) (login, error)) (quotaStatus, error) {
+	var err error
 	renewed := !account.expiry.IsZero() && !account.expiry.After(time.Now().Add(time.Minute))
 	if renewed {
-		account, err = refresh(s, account)
+		account, err = refresh(account)
 		if err != nil {
 			return quotaStatus{}, err
 		}
@@ -110,7 +117,7 @@ func fetchQuota(s store, client *http.Client, refresh func(store, login) (login,
 	if err != httpStatus(401) || renewed {
 		return result, err
 	}
-	account, err = refresh(s, account)
+	account, err = refresh(account)
 	if err != nil {
 		return quotaStatus{}, err
 	}
@@ -118,6 +125,10 @@ func fetchQuota(s store, client *http.Client, refresh func(store, login) (login,
 }
 
 func renew(s store, account login) (login, error) {
+	return renewAt(s, s.active, account)
+}
+
+func renewAt(s store, path string, account login) (login, error) {
 	directory, err := os.MkdirTemp("", "codex-usage-")
 	if err != nil {
 		return login{}, err
@@ -144,10 +155,12 @@ func renew(s store, account login) (login, error) {
 	if updated.token == account.token || (!updated.expiry.IsZero() && !updated.expiry.After(time.Now())) {
 		return login{}, errors.New("Codex did not return a refreshed access token; run codex login again")
 	}
-	if _, err := s.archive(updated); err != nil {
-		return login{}, err
+	if path == s.active {
+		if _, err := s.archive(updated); err != nil {
+			return login{}, err
+		}
 	}
-	if err := writeAuth(s.active, updated.data, account.data); err != nil {
+	if err := writeAuth(path, updated.data, account.data); err != nil {
 		return login{}, err
 	}
 	return updated, nil

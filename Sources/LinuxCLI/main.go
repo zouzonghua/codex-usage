@@ -4,13 +4,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 )
 
 const helpText = `Usage: %s <command>
 
-  status [--json]       Query the active login's quota
+  status [--json]       Show quota for all accounts
   accounts              List account IDs; * marks the active login
   import [codex-home]   Save a ChatGPT login from auth.json
   login [--browser] [id]  Add or reauthorize a login
@@ -24,7 +26,7 @@ For automation, use status --json and accounts to find switch IDs.
 `
 
 var commandHelp = map[string]string{
-	"status":   "status [--json]\nQuery remaining quota and reset times. Use --json for automation.",
+	"status":   "status [--json]\nShow remaining quota and reset times for all accounts. --json returns the active account for automation.",
 	"accounts": "accounts\nList IDs and account names. A leading * marks the active login.",
 	"import":   "import [codex-home]\nImport the directory's auth.json. Defaults to CODEX_HOME or ~/.codex.",
 	"login":    "login [--browser] [id]\nAdd an account without switching, or reauthorize an ID from accounts. Use --browser for browser authorization; the default is a device code.",
@@ -80,16 +82,14 @@ func run(name string, args []string) error {
 
 	switch command {
 	case "status":
+		if len(args) == 1 {
+			return printAllStatuses(os.Stdout, s, usageClient)
+		}
 		status, err := fetchQuota(s, usageClient, renew)
 		if err != nil {
 			return err
 		}
-		if len(args) == 2 {
-			return json.NewEncoder(os.Stdout).Encode(status)
-		}
-		fmt.Printf("Account: %s\n", status.Account)
-		printWindow("5-hour", status.Primary)
-		printWindow("Weekly", status.Secondary)
+		return json.NewEncoder(os.Stdout).Encode(status)
 	case "accounts":
 		return printAccounts(s)
 	case "import":
@@ -150,37 +150,94 @@ func validateArgs(args []string) error {
 	return errors.New("invalid command or arguments; run --help")
 }
 
-func printAccounts(s store) error {
+func (s store) listedAccounts() ([]savedLogin, error) {
 	data, err := readAuth(s.active)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var accounts []savedLogin
 	var current login
 	if data != nil {
 		current, err = parseLogin(data)
 		if err != nil {
-			return err
+			return nil, err
 		}
+		accounts = append(accounts, savedLogin{"system", current})
 	}
 	saved, err := s.saved()
 	if err != nil {
-		return err
-	}
-	if data != nil {
-		fmt.Printf("* system\t%s\n", current.label("current"))
+		return nil, err
 	}
 	for _, account := range saved {
 		if !current.matches(account.login) {
-			fmt.Printf("  %s\t%s\n", account.id, account.label(account.id))
+			accounts = append(accounts, account)
 		}
+	}
+	return accounts, nil
+}
+
+func accountMarker(id string) string {
+	if id == "system" {
+		return "*"
+	}
+	return " "
+}
+
+func printAccounts(s store) error {
+	accounts, err := s.listedAccounts()
+	if err != nil {
+		return err
+	}
+	for _, account := range accounts {
+		label := account.id
+		if account.id == "system" {
+			label = "current"
+		}
+		fmt.Printf("%s %s\t%s\n", accountMarker(account.id), account.id, account.label(label))
 	}
 	return nil
 }
 
-func printWindow(name string, window *quotaWindow) {
+func printAllStatuses(output io.Writer, s store, client *http.Client) error {
+	accounts, err := s.listedAccounts()
+	if err != nil {
+		return err
+	}
+	if len(accounts) == 0 {
+		_, err := parseLogin(nil)
+		return err
+	}
+	failed := 0
+	for index, account := range accounts {
+		if index > 0 {
+			fmt.Fprintln(output)
+		}
+		fmt.Fprintf(output, "%s %s (%s)\n", accountMarker(account.id), account.label(account.id), account.id)
+		path := s.profilePath(account.id)
+		if account.id == "system" {
+			path = s.active
+		}
+		status, err := quotaForLogin(account.login, client, func(account login) (login, error) {
+			return renewAt(s, path, account)
+		})
+		if err != nil {
+			fmt.Fprintf(output, "  Quota unavailable: %v\n", err)
+			failed++
+			continue
+		}
+		printWindow(output, "  5-hour", status.Primary)
+		printWindow(output, "  Weekly", status.Secondary)
+	}
+	if failed != 0 {
+		return fmt.Errorf("quota unavailable for %d of %d accounts", failed, len(accounts))
+	}
+	return nil
+}
+
+func printWindow(output io.Writer, name string, window *quotaWindow) {
 	if window == nil {
-		fmt.Printf("%s: unavailable\n", name)
+		fmt.Fprintf(output, "%s: unavailable\n", name)
 		return
 	}
-	fmt.Printf("%s: %d%% remaining (resets: %s)\n", name, window.Remaining, first(window.ResetAt, "unknown"))
+	fmt.Fprintf(output, "%s: %d%% remaining (resets: %s)\n", name, window.Remaining, first(window.ResetAt, "unknown"))
 }
