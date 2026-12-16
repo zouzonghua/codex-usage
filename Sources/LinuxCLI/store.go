@@ -251,6 +251,16 @@ func (s store) profilePath(id string) string {
 	return filepath.Join(s.root, "accounts", id, "auth.json")
 }
 
+func newProfileID() (string, error) {
+	var random [16]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return "", err
+	}
+	random[6] = random[6]&0x0f | 0x40
+	random[8] = random[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", random[:4], random[4:6], random[6:8], random[8:10], random[10:]), nil
+}
+
 func (s store) archive(account login) (string, error) {
 	if account.workspace == "" || (account.user == "" && account.email == "") {
 		return "", errors.New("the login does not identify a ChatGPT account and workspace")
@@ -269,13 +279,10 @@ func (s store) archive(account login) (string, error) {
 			return candidate.id, nil
 		}
 	}
-	var random [16]byte
-	if _, err := rand.Read(random[:]); err != nil {
+	id, err := newProfileID()
+	if err != nil {
 		return "", err
 	}
-	random[6] = random[6]&0x0f | 0x40
-	random[8] = random[8]&0x3f | 0x80
-	id := fmt.Sprintf("%x-%x-%x-%x-%x", random[:4], random[4:6], random[6:8], random[8:10], random[10:])
 	return id, writeAuth(s.profilePath(id), account.data, nil)
 }
 

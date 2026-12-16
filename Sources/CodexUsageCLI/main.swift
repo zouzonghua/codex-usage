@@ -9,13 +9,17 @@ import Darwin
 @main
 struct CodexUsageCommand {
     private static let help = """
-        Usage: \(commandName) <command>
+        Usage: \(commandName) <command> [--provider codex|gemini]
 
           status [--json]         Show quota for the active file-based login
           accounts                List accounts and their IDs; * marks the active login
-          import [codex-home]     Save a login from auth.json (default: active Codex home)
+          import [home-path]      Save a login from auth.json (or oauth_creds.json for gemini)
           switch <id>             Activate a saved account by its listed ID
+          remove <id>             Remove a saved account by its listed ID
           help [command]          Show general or command-specific help
+
+        Options:
+          -p, --provider <name>   Provider to target: codex (default) or gemini
 
         For automation, use status --json for quota data and accounts to find the ID for switch.
         Successful commands exit with 0. Errors go to stderr and exit with 1.
@@ -26,10 +30,11 @@ struct CodexUsageCommand {
     }
 
     private static let commandHelp = [
-        "status": "status [--json] — Query the active account's remaining quota and reset times. Use --json for automation.",
-        "accounts": "accounts — List account IDs and names. A leading * marks the active login.",
-        "import": "import [codex-home] — Save ChatGPT login credentials from the directory's auth.json. Defaults to CODEX_HOME or ~/.codex.",
-        "switch": "switch <id> — Activate a saved ID from accounts. Start a new Codex session using file credential storage.",
+        "status": "status [--provider codex|gemini] [--json] — Query the active account's remaining quota and reset times.",
+        "accounts": "accounts [--provider codex|gemini] — List account IDs and names. A leading * marks the active login.",
+        "import": "import [--provider codex|gemini] [home-path] — Save login credentials from the directory.",
+        "switch": "switch [--provider codex|gemini] <id> — Activate a saved ID from accounts.",
+        "remove": "remove [--provider codex|gemini] <id> — Remove a saved account from accounts.",
     ]
 
     private static func showHelp(_ arguments: [String]) throws -> Bool {
@@ -59,19 +64,51 @@ struct CodexUsageCommand {
         let arguments = Array(CommandLine.arguments.dropFirst())
         do {
             if try self.showHelp(arguments) { return }
+            let (provider, commandArgs) = try self.parseProvider(arguments)
             let store = CodexAccountStore()
-            switch arguments.first {
-            case "status", "accounts", "import", "switch":
-                let lock = try self.acquireStoreLock(store)
-                defer { close(lock) }
-                try await self.run(arguments, store: store)
-            default:
-                try await self.run(arguments, store: store)
+            let lock = try self.acquireStoreLock(store)
+            defer { close(lock) }
+            switch provider {
+            case .codex:
+                try await self.runCodex(commandArgs, store: store)
+            case .gemini:
+                try await self.runGemini(commandArgs, store: GeminiAuthStore())
             }
         } catch {
             FileHandle.standardError.write(Data("\(self.commandName): \(error.localizedDescription)\n".utf8))
             exit(1)
         }
+    }
+
+    private static func parseProvider(_ arguments: [String]) throws -> (UsageProvider, [String]) {
+        var provider: UsageProvider = .codex
+        var filtered: [String] = []
+        var index = 0
+        while index < arguments.count {
+            let arg = arguments[index]
+            if arg == "--provider" || arg == "-p" {
+                guard index + 1 < arguments.count,
+                      let parsed = UsageProvider(rawValue: arguments[index + 1].lowercased())
+                else {
+                    throw CommandError("Invalid provider. Expected 'codex' or 'gemini'.")
+                }
+                provider = parsed
+                index += 2
+                continue
+            }
+            if arg.hasPrefix("--provider=") {
+                let raw = String(arg.dropFirst("--provider=".count)).lowercased()
+                guard let parsed = UsageProvider(rawValue: raw) else {
+                    throw CommandError("Invalid provider. Expected 'codex' or 'gemini'.")
+                }
+                provider = parsed
+                index += 1
+                continue
+            }
+            filtered.append(arg)
+            index += 1
+        }
+        return (provider, filtered)
     }
 
     private static func acquireStoreLock(_ store: CodexAccountStore) throws -> Int32 {
@@ -91,7 +128,7 @@ struct CodexUsageCommand {
     }
 
     @MainActor
-    private static func run(_ arguments: [String], store: CodexAccountStore) async throws {
+    private static func runCodex(_ arguments: [String], store: CodexAccountStore) async throws {
         switch arguments.first {
         case "status" where arguments.count == 1 || arguments == ["status", "--json"]:
             guard let account = store.loadAccounts().first(where: { $0.source == .system }) else {
@@ -123,6 +160,67 @@ struct CodexUsageCommand {
             }
             try store.activate(account)
             print("Active file-based login: \(account.displayName). Start a new Codex session with file credential storage.")
+        case "remove" where arguments.count == 2:
+            guard let account = store.loadAccounts().first(where: { $0.id == arguments[1] }) else {
+                throw CommandError("Unknown account ID. Run \(self.commandName) accounts to list IDs.")
+            }
+            try store.removeAccount(account)
+            print("Removed \(account.displayName)")
+        default:
+            throw CommandError(self.help)
+        }
+    }
+
+    @MainActor
+    private static func runGemini(_ arguments: [String], store: GeminiAuthStore) async throws {
+        switch arguments.first {
+        case "status" where arguments.count == 1 || arguments == ["status", "--json"]:
+            guard let account = store.loadAccounts().first(where: { $0.source == .system }) else {
+                throw CommandError("No active Gemini login found. Run gemini first to authenticate.")
+            }
+            let (usage, _) = try await GeminiAuthCoordinator(store: store).fetchUsage(
+                for: account,
+                client: GeminiUsageClient())
+            if arguments.count == 2 {
+                let encoder = JSONEncoder()
+                encoder.dateEncodingStrategy = .iso8601
+                encoder.outputFormatting = [.sortedKeys]
+                let payload = GeminiStatus(account: account.displayName, usage: usage)
+                print(String(decoding: try encoder.encode(payload), as: UTF8.self))
+            } else {
+                print("Account: \(account.displayName)")
+                if let tier = usage.tierName, !tier.isEmpty {
+                    print("Plan: \(tier)")
+                }
+                if usage.windows.isEmpty {
+                    print("Quota: unavailable")
+                } else {
+                    for window in usage.windows {
+                        print("\(window.label): \(window.remainingPercent)% remaining (resets: \(self.date(window.resetAt)))")
+                    }
+                }
+            }
+        case "accounts" where arguments.count == 1:
+            for account in store.loadAccounts() {
+                let marker = account.source == .system ? "*" : " "
+                print("\(marker) \(account.id)\t\(account.displayName)")
+            }
+        case "import" where arguments.count <= 2:
+            let home = arguments.dropFirst().first.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            let account = try store.importLogin(at: home ?? store.systemHomeURL)
+            print("Saved \(account.displayName)")
+        case "switch" where arguments.count == 2:
+            guard let account = store.loadAccounts().first(where: { $0.id == arguments[1] }) else {
+                throw CommandError("Unknown Gemini account ID. Run \(self.commandName) accounts --provider gemini to list IDs.")
+            }
+            let switched = try store.switchToAccount(account)
+            print("Active Gemini login: \(switched.displayName).")
+        case "remove" where arguments.count == 2:
+            guard let account = store.loadAccounts().first(where: { $0.id == arguments[1] }) else {
+                throw CommandError("Unknown Gemini account ID. Run \(self.commandName) accounts --provider gemini to list IDs.")
+            }
+            try store.removeAccount(account)
+            print("Removed \(account.displayName)")
         default:
             throw CommandError(self.help)
         }
@@ -167,6 +265,19 @@ struct CodexUsageCommand {
             self.account = account
             self.primary = usage.primary.map(Window.init)
             self.secondary = usage.secondary.map(Window.init)
+        }
+    }
+
+    private struct GeminiStatus: Encodable {
+        let provider = "gemini"
+        let account: String
+        let plan: String?
+        let windows: [ProviderQuotaWindow]
+
+        init(account: String, usage: GeminiUsage) {
+            self.account = account
+            self.plan = usage.tierName
+            self.windows = usage.windows
         }
     }
 }

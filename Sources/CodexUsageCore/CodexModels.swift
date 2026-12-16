@@ -1,5 +1,29 @@
 import Foundation
 
+public enum UsageProvider: String, Codable, CaseIterable, Sendable {
+    case codex
+    case gemini
+
+    public var displayName: String {
+        switch self {
+        case .codex: "Codex"
+        case .gemini: "Gemini"
+        }
+    }
+}
+
+public struct ProviderQuotaWindow: Equatable, Codable, Sendable {
+    public let label: String
+    public let remainingPercent: Int
+    public let resetAt: Date?
+
+    public init(label: String, remainingPercent: Int, resetAt: Date?) {
+        self.label = label
+        self.remainingPercent = min(100, max(0, remainingPercent))
+        self.resetAt = resetAt
+    }
+}
+
 public struct CodexAccount: Codable, Equatable, Identifiable, Sendable {
     public enum Source: String, Codable, Sendable {
         case system
