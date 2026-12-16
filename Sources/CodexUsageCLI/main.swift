@@ -64,10 +64,14 @@ struct CodexUsageCommand {
         let arguments = Array(CommandLine.arguments.dropFirst())
         do {
             if try self.showHelp(arguments) { return }
-            let (provider, commandArgs) = try self.parseProvider(arguments)
+            let (provider, explicitProvider, commandArgs) = try self.parseProvider(arguments)
             let store = CodexAccountStore()
             let lock = try self.acquireStoreLock(store)
             defer { close(lock) }
+            if !explicitProvider, commandArgs == ["status"] {
+                try await self.runAllProvidersStatus(codexStore: store, geminiStore: GeminiAuthStore())
+                return
+            }
             switch provider {
             case .codex:
                 try await self.runCodex(commandArgs, store: store)
@@ -82,8 +86,9 @@ struct CodexUsageCommand {
         }
     }
 
-    private static func parseProvider(_ arguments: [String]) throws -> (UsageProvider, [String]) {
+    private static func parseProvider(_ arguments: [String]) throws -> (UsageProvider, Bool, [String]) {
         var provider: UsageProvider = .codex
+        var explicit = false
         var filtered: [String] = []
         var index = 0
         while index < arguments.count {
@@ -92,25 +97,27 @@ struct CodexUsageCommand {
                 guard index + 1 < arguments.count,
                       let parsed = UsageProvider(rawValue: arguments[index + 1].lowercased())
                 else {
-                    throw CommandError("Invalid provider. Expected 'codex' or 'gemini'.")
+                    throw CommandError("Invalid provider. Expected 'codex', 'gemini', or 'antigravity'.")
                 }
                 provider = parsed
+                explicit = true
                 index += 2
                 continue
             }
             if arg.hasPrefix("--provider=") {
                 let raw = String(arg.dropFirst("--provider=".count)).lowercased()
                 guard let parsed = UsageProvider(rawValue: raw) else {
-                    throw CommandError("Invalid provider. Expected 'codex' or 'gemini'.")
+                    throw CommandError("Invalid provider. Expected 'codex', 'gemini', or 'antigravity'.")
                 }
                 provider = parsed
+                explicit = true
                 index += 1
                 continue
             }
             filtered.append(arg)
             index += 1
         }
-        return (provider, filtered)
+        return (provider, explicit, filtered)
     }
 
     private static func acquireStoreLock(_ store: CodexAccountStore) throws -> Int32 {
@@ -198,7 +205,7 @@ struct CodexUsageCommand {
                     print("Quota: unavailable")
                 } else {
                     for window in usage.windows {
-                        print("\(window.label): \(window.remainingPercent)% remaining (resets: \(self.date(window.resetAt)))")
+                        self.printProviderWindow(window)
                     }
                 }
             }
@@ -245,7 +252,7 @@ struct CodexUsageCommand {
                     print("Quota: unavailable")
                 } else {
                     for window in usage.windows {
-                        print("\(window.label): \(window.remainingPercent)% remaining (resets: \(self.date(window.resetAt)))")
+                        self.printProviderWindow(window)
                     }
                 }
             }
@@ -256,12 +263,89 @@ struct CodexUsageCommand {
         }
     }
 
+    @MainActor
+    private static func runAllProvidersStatus(codexStore: CodexAccountStore, geminiStore: GeminiAuthStore) async throws {
+        var sections = 0
+
+        let codexAccounts = codexStore.loadAccounts()
+        if !codexAccounts.isEmpty {
+            print("== Codex ==")
+            let coordinator = CodexAuthCoordinator(store: codexStore)
+            let client = CodexUsageClient()
+            for (index, account) in codexAccounts.enumerated() {
+                if index > 0 { print("") }
+                let marker = account.source == .system ? "*" : " "
+                print("\(marker) \(account.displayName) (\(account.id))")
+                do {
+                    let (usage, _) = try await coordinator.fetchUsage(for: account, client: client)
+                    self.printWindow("  5-hour", usage.primary)
+                    self.printWindow("  Weekly", usage.secondary)
+                } catch {
+                    print("  Quota unavailable: \(error.localizedDescription)")
+                }
+            }
+            sections += 1
+        }
+
+        let geminiAccounts = geminiStore.loadAccounts()
+        if !geminiAccounts.isEmpty {
+            if sections > 0 { print("") }
+            print("== Gemini ==")
+            let coordinator = GeminiAuthCoordinator(store: geminiStore)
+            let client = GeminiUsageClient()
+            for (index, account) in geminiAccounts.enumerated() {
+                if index > 0 { print("") }
+                let marker = account.source == .system ? "*" : " "
+                print("\(marker) \(account.displayName) (\(account.id))")
+                do {
+                    let (usage, _) = try await coordinator.fetchUsage(for: account, client: client)
+                    for window in usage.windows {
+                        self.printProviderWindow(window, prefix: "  ")
+                    }
+                } catch {
+                    print("  Quota unavailable: \(error.localizedDescription)")
+                }
+            }
+            sections += 1
+        }
+
+        if AntigravityUsageClient.executableURL() != nil {
+            if sections > 0 { print("") }
+            print("== Antigravity ==")
+            print("* Antigravity (agy) (system)")
+            do {
+                let usage = try await AntigravityUsageClient().fetchUsage()
+                for window in usage.windows {
+                    self.printProviderWindow(window, prefix: "  ")
+                }
+            } catch {
+                print("  Quota unavailable: \(error.localizedDescription)")
+            }
+            sections += 1
+        }
+
+        if sections == 0 {
+            throw CommandError("No active login found for Codex, Gemini, or Antigravity.")
+        }
+    }
+
+    private static func progressBar(_ remainingPercent: Int) -> String {
+        let width = 10
+        let clamped = min(100, max(0, remainingPercent))
+        let filled = (clamped * width + 50) / 100
+        return "[" + String(repeating: "█", count: filled) + String(repeating: "░", count: width - filled) + "]"
+    }
+
+    private static func printProviderWindow(_ window: ProviderQuotaWindow, prefix: String = "") {
+        print("\(prefix)\(window.label): \(self.progressBar(window.remainingPercent)) \(window.remainingPercent)% remaining (resets: \(self.date(window.resetAt)))")
+    }
+
     private static func printWindow(_ name: String, _ window: CodexRateWindow?) {
         guard let window else {
             print("\(name): unavailable")
             return
         }
-        print("\(name): \(window.remainingPercent)% remaining (resets: \(self.date(window.resetAt)))")
+        print("\(name): \(self.progressBar(window.remainingPercent)) \(window.remainingPercent)% remaining (resets: \(self.date(window.resetAt)))")
     }
 
     private static func date(_ value: Date?) -> String {

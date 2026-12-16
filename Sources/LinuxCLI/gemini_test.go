@@ -177,3 +177,24 @@ func TestParseAntigravityUsage(t *testing.T) {
 		t.Fatalf("unexpected second window: %+v", status.Windows[1])
 	}
 }
+
+func TestQuotaProgressBarAndProviderFlag(t *testing.T) {
+	if got := quotaProgressBar(0); got != "[░░░░░░░░░░]" {
+		t.Fatalf("unexpected 0%% bar: %s", got)
+	}
+	if got := quotaProgressBar(70); got != "[███████░░░]" {
+		t.Fatalf("unexpected 70%% bar: %s", got)
+	}
+	if got := quotaProgressBar(100); got != "[██████████]" {
+		t.Fatalf("unexpected 100%% bar: %s", got)
+	}
+
+	provider, explicit, args, err := parseProviderFlag([]string{"status"})
+	if err != nil || provider != "codex" || explicit || len(args) != 1 {
+		t.Fatalf("unexpected default flag parse: provider=%s explicit=%v args=%v err=%v", provider, explicit, args, err)
+	}
+	provider, explicit, args, err = parseProviderFlag([]string{"status", "-p", "antigravity"})
+	if err != nil || provider != "antigravity" || !explicit || len(args) != 1 {
+		t.Fatalf("unexpected explicit flag parse: provider=%s explicit=%v args=%v err=%v", provider, explicit, args, err)
+	}
+}
