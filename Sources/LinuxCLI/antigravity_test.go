@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -111,5 +113,23 @@ func TestAntigravityStoreImportAndSwitch(t *testing.T) {
 	}
 	if err := a.removeSaved(id1); err == nil {
 		t.Fatalf("expected error removing active antigravity account")
+	}
+}
+
+func TestSelectLoginProvider(t *testing.T) {
+	var out bytes.Buffer
+	got, err := selectLoginProvider(strings.NewReader("1\n"), &out)
+	if err != nil || got != "codex" {
+		t.Fatalf("expected codex, got %q err=%v", got, err)
+	}
+	got, err = selectLoginProvider(strings.NewReader("2\n"), &out)
+	if err != nil || got != "antigravity" {
+		t.Fatalf("expected antigravity, got %q err=%v", got, err)
+	}
+	if _, err := selectLoginProvider(strings.NewReader("\n"), &out); err == nil {
+		t.Fatalf("expected error on empty selection")
+	}
+	if _, err := selectLoginProvider(strings.NewReader("3\n"), &out); err == nil {
+		t.Fatalf("expected error on invalid selection")
 	}
 }

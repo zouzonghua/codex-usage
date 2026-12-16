@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -98,6 +99,13 @@ func run(name string, args []string) error {
 	if !explicitProvider && command == "status" && len(args) == 1 {
 		return printAllProviderStatuses(os.Stdout, s, usageClient)
 	}
+	if !explicitProvider && command == "login" {
+		selected, err := selectLoginProvider(os.Stdin, os.Stdout)
+		if err != nil {
+			return err
+		}
+		provider = selected
+	}
 
 	if provider == "antigravity" {
 		return runAntigravityCommand(s, args)
@@ -156,6 +164,30 @@ func run(name string, args []string) error {
 }
 
 func helpFlag(value string) bool { return value == "--help" || value == "-h" }
+
+func selectLoginProvider(in io.Reader, out io.Writer) (string, error) {
+	fmt.Fprintln(out, "Select provider to log in:")
+	fmt.Fprintln(out, "  1) Codex")
+	fmt.Fprintln(out, "  2) Antigravity")
+	fmt.Fprint(out, "Enter choice [1-2]: ")
+
+	reader := bufio.NewReader(in)
+	line, err := reader.ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	choice := strings.ToLower(strings.TrimSpace(line))
+	switch choice {
+	case "1", "codex":
+		return "codex", nil
+	case "2", "antigravity", "agy":
+		return "antigravity", nil
+	case "":
+		return "", errors.New("no provider selected; pass -p codex or -p antigravity, or choose 1-2")
+	default:
+		return "", fmt.Errorf("invalid provider selection %q; expected 1 or 2", choice)
+	}
+}
 
 func parseProviderFlag(args []string) (string, bool, []string, error) {
 	provider := "codex"
