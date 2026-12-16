@@ -245,19 +245,19 @@ struct CodexUsageCommand {
 
         let codexAccounts = codexStore.loadAccounts()
         if !codexAccounts.isEmpty {
-            print("== Codex ==")
+            self.printSectionHeader("Codex")
             let coordinator = CodexAuthCoordinator(store: codexStore)
             let client = CodexUsageClient()
             for (index, account) in codexAccounts.enumerated() {
                 if index > 0 { print("") }
                 let marker = account.source == .system ? "*" : " "
-                print("\(marker) \(account.displayName) (\(account.id))")
+                print("  \(marker) \(account.displayName) (\(account.id))")
                 do {
                     let (usage, _) = try await coordinator.fetchUsage(for: account, client: client)
-                    self.printWindow("  5-hour", usage.primary)
-                    self.printWindow("  Weekly", usage.secondary)
+                    self.printWindow("    5-hour", usage.primary)
+                    self.printWindow("    Weekly", usage.secondary)
                 } catch {
-                    print("  Quota unavailable: \(error.localizedDescription)")
+                    print("    Quota unavailable: \(error.localizedDescription)")
                 }
             }
             sections += 1
@@ -266,19 +266,19 @@ struct CodexUsageCommand {
         let agyAccounts = antigravityStore.loadAccounts()
         if !agyAccounts.isEmpty {
             if sections > 0 { print("") }
-            print("== Antigravity ==")
+            self.printSectionHeader("Antigravity")
             let client = AntigravityUsageClient()
             for (index, account) in agyAccounts.enumerated() {
                 if index > 0 { print("") }
                 let marker = account.source == .system ? "*" : " "
-                print("\(marker) \(account.displayName) (\(account.id))")
+                print("  \(marker) \(account.displayName) (\(account.id))")
                 do {
                     let usage = try await client.fetchUsage(for: account, store: antigravityStore)
                     for window in usage.windows {
-                        self.printProviderWindow(window, prefix: "  ")
+                        self.printProviderWindow(window, prefix: "    ")
                     }
                 } catch {
-                    print("  Quota unavailable: \(error.localizedDescription)")
+                    print("    Quota unavailable: \(error.localizedDescription)")
                 }
             }
             sections += 1
@@ -286,6 +286,14 @@ struct CodexUsageCommand {
 
         if sections == 0 {
             throw CommandError("No active login found for Codex or Antigravity.")
+        }
+    }
+
+    private static func printSectionHeader(_ title: String) {
+        if isatty(STDOUT_FILENO) != 0, ProcessInfo.processInfo.environment["NO_COLOR"] == nil {
+            print("\u{001B}[1m\(title)\u{001B}[0m")
+        } else {
+            print(title)
         }
     }
 

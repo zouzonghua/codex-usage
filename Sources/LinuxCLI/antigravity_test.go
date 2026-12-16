@@ -180,6 +180,48 @@ func TestAntigravityStoreImportAndSwitch(t *testing.T) {
 	}
 }
 
+func TestAntigravityStoreLegacyTokenFileName(t *testing.T) {
+	root := t.TempDir()
+	systemHome := filepath.Join(root, "system-agy")
+	if err := os.MkdirAll(systemHome, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ANTIGRAVITY_HOME", systemHome)
+
+	legacyPath := filepath.Join(systemHome, agyLegacyTokenFileName)
+	if err := os.WriteFile(legacyPath, []byte(`{"id_token_email":"legacy@example.com","token":"t-legacy"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	a := newAntigravityStore(store{root: filepath.Join(root, "app")})
+	accounts, err := a.listedAccounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(accounts) != 1 || accounts[0].email != "legacy@example.com" {
+		t.Fatalf("expected legacy account, got %+v", accounts)
+	}
+
+	other, err := parseAntigravityLogin([]byte(`{"id_token_email":"other@example.com","token":"t-other"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	idOther, err := a.archive(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.activate(idOther); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(legacyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "other@example.com") {
+		t.Fatalf("expected switch to update legacy token file, got %s", string(data))
+	}
+}
+
 func TestValidateSwitchArgs(t *testing.T) {
 	if err := validateArgs([]string{"switch", "abc"}); err != nil {
 		t.Fatalf("expected switch <id> to be valid, got %v", err)
@@ -189,6 +231,16 @@ func TestValidateSwitchArgs(t *testing.T) {
 	}
 	if err := validateArgs([]string{"switch", "abc", "--close-agy"}); err == nil {
 		t.Fatalf("expected removed --close-agy flag to fail validation")
+	}
+}
+
+func TestIndentWriter(t *testing.T) {
+	var out bytes.Buffer
+	iw := newIndentWriter(&out, "  ")
+	_, _ = iw.Write([]byte("* a@example.com\n  5-hour: 100%\n\n  b@example.com\n"))
+	want := "  * a@example.com\n    5-hour: 100%\n\n    b@example.com\n"
+	if got := out.String(); got != want {
+		t.Fatalf("unexpected indented output:\ngot:\n%q\nwant:\n%q", got, want)
 	}
 }
 
