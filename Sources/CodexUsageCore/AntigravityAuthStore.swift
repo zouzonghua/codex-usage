@@ -36,7 +36,7 @@ public struct AntigravityAccount: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
-public final class AntigravityAuthStore {
+public final class AntigravityAuthStore: @unchecked Sendable {
     public static let tokenFileName = "antigravity-oauth-token-unified"
 
     private struct SavedAccount: Codable, Equatable {
