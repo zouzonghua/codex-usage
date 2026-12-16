@@ -68,17 +68,34 @@ struct CodexUsageCommand {
             let store = CodexAccountStore()
             let lock = try self.acquireStoreLock(store)
             defer { close(lock) }
+            let antigravityStore = AntigravityAuthStore()
             if !explicitProvider, commandArgs == ["status"] {
                 try await self.runAllProvidersStatus(
                     codexStore: store,
-                    antigravityStore: AntigravityAuthStore())
+                    antigravityStore: antigravityStore)
                 return
             }
-            switch provider {
+            if !explicitProvider, commandArgs == ["accounts"] {
+                self.runAllProvidersAccounts(
+                    codexStore: store,
+                    antigravityStore: antigravityStore)
+                return
+            }
+            var targetProvider = provider
+            if !explicitProvider,
+               commandArgs.count == 2,
+               commandArgs[0] == "switch" || commandArgs[0] == "remove"
+            {
+                targetProvider = try self.resolveProvider(
+                    for: commandArgs[1],
+                    codexStore: store,
+                    antigravityStore: antigravityStore)
+            }
+            switch targetProvider {
             case .codex:
                 try await self.runCodex(commandArgs, store: store)
             case .antigravity:
-                try await self.runAntigravity(commandArgs, store: AntigravityAuthStore())
+                try await self.runAntigravity(commandArgs, store: antigravityStore)
             }
         } catch {
             FileHandle.standardError.write(Data("\(self.commandName): \(error.localizedDescription)\n".utf8))
@@ -233,6 +250,49 @@ struct CodexUsageCommand {
             print("Removed \(account.displayName)")
         default:
             throw CommandError(self.help)
+        }
+    }
+
+    @MainActor
+    private static func resolveProvider(
+        for accountID: String,
+        codexStore: CodexAccountStore,
+        antigravityStore: AntigravityAuthStore) throws -> UsageProvider
+    {
+        if accountID == "system" { return .codex }
+        let inCodex = codexStore.loadAccounts().contains(where: { $0.id == accountID })
+        let inAgy = antigravityStore.loadAccounts().contains(where: { $0.id == accountID })
+        if inCodex && inAgy {
+            throw CommandError("Account ID matches multiple providers. Pass -p codex or -p antigravity.")
+        }
+        if inAgy { return .antigravity }
+        if inCodex { return .codex }
+        throw CommandError("Unknown account ID. Run \(self.commandName) accounts to list IDs.")
+    }
+
+    @MainActor
+    private static func runAllProvidersAccounts(
+        codexStore: CodexAccountStore,
+        antigravityStore: AntigravityAuthStore)
+    {
+        var sections = 0
+        let codexAccounts = codexStore.loadAccounts()
+        if !codexAccounts.isEmpty {
+            self.printSectionHeader("Codex")
+            for account in codexAccounts {
+                let marker = account.source == .system ? "*" : " "
+                print("  \(marker) \(account.id)\t\(account.displayName)")
+            }
+            sections += 1
+        }
+        let agyAccounts = antigravityStore.loadAccounts()
+        if !agyAccounts.isEmpty {
+            if sections > 0 { print("") }
+            self.printSectionHeader("Antigravity")
+            for account in agyAccounts {
+                let marker = account.source == .system ? "*" : " "
+                print("  \(marker) \(account.id)\t\(account.displayName)")
+            }
         }
     }
 

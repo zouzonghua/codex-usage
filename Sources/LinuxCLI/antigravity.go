@@ -605,22 +605,26 @@ func printAntigravityStatuses(output io.Writer, a antigravityStore) error {
 	return nil
 }
 
+func printAntigravityAccounts(output io.Writer, a antigravityStore) error {
+	accounts, err := a.listedAccounts()
+	if err != nil {
+		return err
+	}
+	for _, account := range accounts {
+		label := account.id
+		if account.id == "system" {
+			label = "current"
+		}
+		fmt.Fprintf(output, "%s %s\t%s\n", accountMarker(account.id), account.id, account.label(label))
+	}
+	return nil
+}
+
 func runAntigravityCommand(codexStore store, args []string) error {
 	a := newAntigravityStore(codexStore)
 	switch args[0] {
 	case "accounts":
-		accounts, err := a.listedAccounts()
-		if err != nil {
-			return err
-		}
-		for _, account := range accounts {
-			label := account.id
-			if account.id == "system" {
-				label = "current"
-			}
-			fmt.Printf("%s %s\t%s\n", accountMarker(account.id), account.id, account.label(label))
-		}
-		return nil
+		return printAntigravityAccounts(os.Stdout, a)
 	case "import":
 		tokenPath := a.activeTokenPath()
 		if len(args) == 2 {
