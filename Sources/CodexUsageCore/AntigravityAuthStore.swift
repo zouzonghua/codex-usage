@@ -239,7 +239,10 @@ public final class AntigravityAuthStore {
         let digest = Self.fnv1aHex(data)
         var email = ""
         if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            if let direct = (obj["email"] as? String) ?? (obj["account_email"] as? String) {
+            if let direct = (obj["id_token_email"] as? String)
+                ?? (obj["email"] as? String)
+                ?? (obj["account_email"] as? String)
+            {
                 email = direct.trimmingCharacters(in: .whitespacesAndNewlines)
             } else if let idToken = (obj["id_token"] as? String) ?? (obj["idToken"] as? String),
                       let claims = Self.jwtClaims(idToken),

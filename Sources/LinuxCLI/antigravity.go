@@ -77,7 +77,7 @@ func parseAntigravityLogin(tokenData []byte) (antigravityLogin, error) {
 	email := ""
 	var obj map[string]any
 	if json.Unmarshal(tokenData, &obj) == nil {
-		email = first(claim(obj, "email"), claim(obj, "account_email"))
+		email = first(claim(obj, "id_token_email"), claim(obj, "email"), claim(obj, "account_email"))
 		if email == "" {
 			if idToken := first(claim(obj, "id_token"), claim(obj, "idToken")); idToken != "" {
 				if claims := tokenClaims(idToken); claims != nil {

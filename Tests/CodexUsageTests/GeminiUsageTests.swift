@@ -129,7 +129,7 @@ struct GeminiUsageTests {
         try FileManager.default.createDirectory(at: systemHome, withIntermediateDirectories: true)
 
         let tokenURL = systemHome.appendingPathComponent(AntigravityAuthStore.tokenFileName)
-        try Data(#"{"email":"agy1@example.com","token":"t1"}"#.utf8).write(to: tokenURL)
+        try Data(#"{"id_token_email":"agy1@example.com","token":"t1"}"#.utf8).write(to: tokenURL)
 
         let store = AntigravityAuthStore(
             applicationSupportURL: appSupport,

@@ -216,12 +216,12 @@ func TestAntigravityStoreImportAndSwitch(t *testing.T) {
 	}
 	t.Setenv("ANTIGRAVITY_HOME", systemHome)
 
-	if err := os.WriteFile(filepath.Join(systemHome, agyTokenFileName), []byte(`{"email":"agy1@example.com","token":"t1"}`), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(systemHome, agyTokenFileName), []byte(`{"id_token_email":"agy1@example.com","token":"t1"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 
 	a := newAntigravityStore(store{root: filepath.Join(root, "app")})
-	login1, err := parseAntigravityLogin([]byte(`{"email":"agy1@example.com","token":"t1"}`))
+	login1, err := parseAntigravityLogin([]byte(`{"id_token_email":"agy1@example.com","token":"t1"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
