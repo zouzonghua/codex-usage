@@ -38,6 +38,8 @@ public struct AntigravityAccount: Codable, Equatable, Identifiable, Sendable {
 
 public final class AntigravityAuthStore: @unchecked Sendable {
     public static let tokenFileName = "antigravity-oauth-token-unified"
+    public static let legacyTokenFileName = "antigravity-oauth-token"
+    public static let tokenFileNames = [tokenFileName, legacyTokenFileName]
 
     private struct SavedAccount: Codable, Equatable {
         let id: String
@@ -133,9 +135,18 @@ public final class AntigravityAuthStore: @unchecked Sendable {
         return accounts
     }
 
+    public func resolvedTokenFileName(in directory: URL) -> String {
+        for name in Self.tokenFileNames {
+            if self.fileManager.fileExists(atPath: directory.appendingPathComponent(name, isDirectory: false).path) {
+                return name
+            }
+        }
+        return Self.tokenFileName
+    }
+
     public func tokenData(for account: AntigravityAccount) throws -> Data {
-        let url = URL(fileURLWithPath: account.homePath, isDirectory: true)
-            .appendingPathComponent(Self.tokenFileName, isDirectory: false)
+        let dir = URL(fileURLWithPath: account.homePath, isDirectory: true)
+        let url = dir.appendingPathComponent(self.resolvedTokenFileName(in: dir), isDirectory: false)
         guard self.fileManager.fileExists(atPath: url.path) else { throw CodexUsageError.authFileMissing }
         return try Data(contentsOf: url)
     }
@@ -150,10 +161,15 @@ public final class AntigravityAuthStore: @unchecked Sendable {
 
     public func importLogin(at homeURL: URL? = nil) throws -> AntigravityAccount {
         let baseURL = homeURL ?? self.systemHomeURL
-        let directURL = baseURL.appendingPathComponent(Self.tokenFileName, isDirectory: false)
-        let nestedURL = baseURL.appendingPathComponent(".gemini/antigravity-cli/\(Self.tokenFileName)", isDirectory: false)
-        let tokenURL = self.fileManager.fileExists(atPath: directURL.path) ? directURL : nestedURL
-        guard let data = try? Data(contentsOf: tokenURL), !data.isEmpty else {
+        let candidates = [
+            baseURL,
+            baseURL.appendingPathComponent(".gemini/antigravity-cli", isDirectory: true),
+        ].flatMap { dir in
+            Self.tokenFileNames.map { dir.appendingPathComponent($0, isDirectory: false) }
+        }
+        guard let tokenURL = candidates.first(where: { self.fileManager.fileExists(atPath: $0.path) }),
+              let data = try? Data(contentsOf: tokenURL), !data.isEmpty
+        else {
             throw CodexUsageError.authFileMissing
         }
         let parsed = try Self.parseTokenMetadata(data: data)
@@ -196,7 +212,9 @@ public final class AntigravityAuthStore: @unchecked Sendable {
         _ = try? self.importLogin(at: self.systemHomeURL)
 
         try self.fileManager.createDirectory(at: self.systemHomeURL, withIntermediateDirectories: true)
-        let systemTokenURL = self.systemHomeURL.appendingPathComponent(Self.tokenFileName, isDirectory: false)
+        let systemTokenURL = self.systemHomeURL.appendingPathComponent(
+            self.resolvedTokenFileName(in: self.systemHomeURL),
+            isDirectory: false)
         try self.writePrivate(targetData, to: systemTokenURL)
 
         let parsed = try Self.parseTokenMetadata(data: targetData)
@@ -255,7 +273,7 @@ public final class AntigravityAuthStore: @unchecked Sendable {
     }
 
     private func account(id: String, homeURL: URL, source: AntigravityAccount.Source) -> AntigravityAccount? {
-        let tokenURL = homeURL.appendingPathComponent(Self.tokenFileName, isDirectory: false)
+        let tokenURL = homeURL.appendingPathComponent(self.resolvedTokenFileName(in: homeURL), isDirectory: false)
         guard let data = try? Data(contentsOf: tokenURL),
               let meta = try? Self.parseTokenMetadata(data: data)
         else {

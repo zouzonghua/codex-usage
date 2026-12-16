@@ -358,13 +358,58 @@ func quotaProgressBar(remaining int) string {
 	return "[" + strings.Repeat("█", filled) + strings.Repeat("░", width-filled) + "]"
 }
 
+type indentWriter struct {
+	w          io.Writer
+	prefix     []byte
+	atLineHead bool
+}
+
+func newIndentWriter(w io.Writer, prefix string) *indentWriter {
+	return &indentWriter{w: w, prefix: []byte(prefix), atLineHead: true}
+}
+
+func (iw *indentWriter) Write(p []byte) (int, error) {
+	written := 0
+	for len(p) > 0 {
+		if iw.atLineHead && p[0] != '\n' {
+			if _, err := iw.w.Write(iw.prefix); err != nil {
+				return written, err
+			}
+			iw.atLineHead = false
+		}
+		nl := strings.IndexByte(string(p), '\n')
+		if nl < 0 {
+			n, err := iw.w.Write(p)
+			return written + n, err
+		}
+		n, err := iw.w.Write(p[:nl+1])
+		written += n
+		if err != nil {
+			return written, err
+		}
+		iw.atLineHead = true
+		p = p[nl+1:]
+	}
+	return written, nil
+}
+
+func printSectionHeader(output io.Writer, title string) {
+	if f, ok := output.(*os.File); ok && os.Getenv("NO_COLOR") == "" {
+		if info, err := f.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
+			fmt.Fprintf(output, "\x1b[1m%s\x1b[0m\n", title)
+			return
+		}
+	}
+	fmt.Fprintln(output, title)
+}
+
 func printAllProviderStatuses(output io.Writer, s store, client *http.Client) error {
 	sections := 0
 	var errs []error
 
 	if accounts, err := s.listedAccounts(); err == nil && len(accounts) > 0 {
-		fmt.Fprintln(output, "== Codex ==")
-		if err := printAllStatuses(output, s, client); err != nil {
+		printSectionHeader(output, "Codex")
+		if err := printAllStatuses(newIndentWriter(output, "  "), s, client); err != nil {
 			errs = append(errs, err)
 		}
 		sections++
@@ -375,8 +420,8 @@ func printAllProviderStatuses(output io.Writer, s store, client *http.Client) er
 		if sections > 0 {
 			fmt.Fprintln(output)
 		}
-		fmt.Fprintln(output, "== Antigravity ==")
-		if err := printAntigravityStatuses(output, a); err != nil {
+		printSectionHeader(output, "Antigravity")
+		if err := printAntigravityStatuses(newIndentWriter(output, "  "), a); err != nil {
 			errs = append(errs, err)
 		}
 		sections++

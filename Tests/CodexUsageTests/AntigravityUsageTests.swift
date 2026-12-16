@@ -102,4 +102,26 @@ struct AntigravityUsageTests {
             try store.removeAccount(account1)
         }
     }
+
+    @Test func supportsLegacyAntigravityTokenFileName() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("agy-legacy-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let systemHome = root.appendingPathComponent("system-agy", isDirectory: true)
+        let appSupport = root.appendingPathComponent("app-support", isDirectory: true)
+        try FileManager.default.createDirectory(at: systemHome, withIntermediateDirectories: true)
+
+        let legacyURL = systemHome.appendingPathComponent(AntigravityAuthStore.legacyTokenFileName)
+        try Data(#"{"id_token_email":"legacy@example.com","token":"t1"}"#.utf8).write(to: legacyURL)
+
+        let store = AntigravityAuthStore(
+            applicationSupportURL: appSupport,
+            environment: ["ANTIGRAVITY_HOME": systemHome.path])
+        let accounts = store.loadAccounts()
+        #expect(accounts.count == 1)
+        #expect(accounts[0].email == "legacy@example.com")
+
+        let imported = try store.importLogin()
+        #expect(imported.email == "legacy@example.com")
+    }
 }

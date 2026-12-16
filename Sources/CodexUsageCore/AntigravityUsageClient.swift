@@ -85,7 +85,9 @@ public struct AntigravityUsageClient: Sendable {
         let tempHome = FileManager.default.temporaryDirectory
             .appendingPathComponent("agy-query-\(UUID().uuidString)", isDirectory: true)
         let agyDir = tempHome.appendingPathComponent(".gemini/antigravity-cli", isDirectory: true)
-        let stagedTokenURL = agyDir.appendingPathComponent(AntigravityAuthStore.tokenFileName, isDirectory: false)
+        let stagedTokenURL = agyDir.appendingPathComponent(
+            store.resolvedTokenFileName(in: store.systemHomeURL),
+            isDirectory: false)
         try FileManager.default.createDirectory(at: agyDir, withIntermediateDirectories: true)
         try originalToken.write(to: stagedTokenURL, options: .atomic)
         try? FileManager.default.setAttributes(

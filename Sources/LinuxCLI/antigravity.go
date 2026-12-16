@@ -19,7 +19,12 @@ import (
 	"time"
 )
 
-const agyTokenFileName = "antigravity-oauth-token-unified"
+const (
+	agyTokenFileName       = "antigravity-oauth-token-unified"
+	agyLegacyTokenFileName = "antigravity-oauth-token"
+)
+
+var agyTokenFileNames = []string{agyTokenFileName, agyLegacyTokenFileName}
 
 type antigravityWindow struct {
 	Label     string `json:"label"`
@@ -61,8 +66,21 @@ func newAntigravityStore(codexStore store) antigravityStore {
 	}
 }
 
+func resolveAgyTokenFileName(dir string) string {
+	for _, name := range agyTokenFileNames {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			return name
+		}
+	}
+	return agyTokenFileName
+}
+
+func (a antigravityStore) activeTokenFileName() string {
+	return resolveAgyTokenFileName(a.activeHome)
+}
+
 func (a antigravityStore) activeTokenPath() string {
-	return filepath.Join(a.activeHome, agyTokenFileName)
+	return filepath.Join(a.activeHome, a.activeTokenFileName())
 }
 
 func (a antigravityStore) profileDir(id string) string {
@@ -309,9 +327,10 @@ func (a antigravityStore) loginWithArgs(args []string) error {
 	if ctx.Err() != nil {
 		return fmt.Errorf("login interrupted: %w", ctx.Err())
 	}
-	tokenData, err := readAuth(filepath.Join(directory, ".gemini", "antigravity-cli", agyTokenFileName))
+	loginDir := filepath.Join(directory, ".gemini", "antigravity-cli")
+	tokenData, err := readAuth(filepath.Join(loginDir, resolveAgyTokenFileName(loginDir)))
 	if err != nil || tokenData == nil {
-		return errors.New("agy did not write antigravity-oauth-token-unified")
+		return errors.New("agy did not write an Antigravity OAuth token file")
 	}
 	login, err := parseAntigravityLogin(tokenData)
 	if err != nil {
@@ -509,7 +528,8 @@ func fetchAntigravityStatus(customHome string) (antigravityStatus, []byte, error
 	}
 	var updatedToken []byte
 	if customHome != "" {
-		updatedToken, _ = readAuth(filepath.Join(customHome, ".gemini", "antigravity-cli", agyTokenFileName))
+		agyDir := filepath.Join(customHome, ".gemini", "antigravity-cli")
+		updatedToken, _ = readAuth(filepath.Join(agyDir, resolveAgyTokenFileName(agyDir)))
 	}
 	return status, updatedToken, nil
 }
@@ -531,7 +551,7 @@ func fetchAntigravityStatusForAccount(a antigravityStore, account savedAntigravi
 	defer os.RemoveAll(tempHome)
 
 	agyDir := filepath.Join(tempHome, ".gemini", "antigravity-cli")
-	stagedTokenPath := filepath.Join(agyDir, agyTokenFileName)
+	stagedTokenPath := filepath.Join(agyDir, a.activeTokenFileName())
 	if err := writeAuth(stagedTokenPath, account.tokenData, nil); err != nil {
 		return antigravityStatus{}, err
 	}
@@ -604,10 +624,21 @@ func runAntigravityCommand(codexStore store, args []string) error {
 	case "import":
 		tokenPath := a.activeTokenPath()
 		if len(args) == 2 {
-			candidate := filepath.Join(args[1], agyTokenFileName)
-			if _, err := os.Stat(candidate); err == nil {
-				tokenPath = candidate
-			} else {
+			found := false
+			for _, dir := range []string{args[1], filepath.Join(args[1], ".gemini", "antigravity-cli")} {
+				for _, name := range agyTokenFileNames {
+					candidate := filepath.Join(dir, name)
+					if _, err := os.Stat(candidate); err == nil {
+						tokenPath = candidate
+						found = true
+						break
+					}
+				}
+				if found {
+					break
+				}
+			}
+			if !found {
 				tokenPath = filepath.Join(args[1], ".gemini", "antigravity-cli", agyTokenFileName)
 			}
 		}
