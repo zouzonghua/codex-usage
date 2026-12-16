@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,11 +14,11 @@ import (
 	"time"
 )
 
-const helpText = `Usage: %s <command> [--provider codex|gemini|antigravity]
+const helpText = `Usage: %s <command> [--provider codex|antigravity]
 
   status [--json]       Show quota for all accounts
   accounts              List account IDs; * marks the active login
-  import [home-path]    Save a login from auth.json (or oauth_creds.json for gemini)
+  import [home-path]    Save a login from auth.json (or agy token dir)
   login [--browser] [id]  Add or reauthorize a login
   remove <id>           Remove a saved login
   switch <id> [--close-codex]  Activate a saved login
@@ -26,7 +27,7 @@ const helpText = `Usage: %s <command> [--provider codex|gemini|antigravity]
   help [command]        Show general or command-specific help
 
 Options:
-  -p, --provider <name> Provider to target: codex (default), gemini, or antigravity
+  -p, --provider <name> Provider to target: codex (default) or antigravity
 
 For automation, use status --json and accounts to find switch IDs.
 `
@@ -98,11 +99,15 @@ func run(name string, args []string) error {
 	if !explicitProvider && command == "status" && len(args) == 1 {
 		return printAllProviderStatuses(os.Stdout, s, usageClient)
 	}
+	if !explicitProvider && command == "login" {
+		selected, err := selectLoginProvider(os.Stdin, os.Stdout)
+		if err != nil {
+			return err
+		}
+		provider = selected
+	}
 
-	switch provider {
-	case "gemini":
-		return runGeminiCommand(s, args)
-	case "antigravity":
+	if provider == "antigravity" {
 		return runAntigravityCommand(s, args)
 	}
 
@@ -160,6 +165,30 @@ func run(name string, args []string) error {
 
 func helpFlag(value string) bool { return value == "--help" || value == "-h" }
 
+func selectLoginProvider(in io.Reader, out io.Writer) (string, error) {
+	fmt.Fprintln(out, "Select provider to log in:")
+	fmt.Fprintln(out, "  1) Codex")
+	fmt.Fprintln(out, "  2) Antigravity")
+	fmt.Fprint(out, "Enter choice [1-2]: ")
+
+	reader := bufio.NewReader(in)
+	line, err := reader.ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", err
+	}
+	choice := strings.ToLower(strings.TrimSpace(line))
+	switch choice {
+	case "1", "codex":
+		return "codex", nil
+	case "2", "antigravity", "agy":
+		return "antigravity", nil
+	case "":
+		return "", errors.New("no provider selected; pass -p codex or -p antigravity, or choose 1-2")
+	default:
+		return "", fmt.Errorf("invalid provider selection %q; expected 1 or 2", choice)
+	}
+}
+
 func parseProviderFlag(args []string) (string, bool, []string, error) {
 	provider := "codex"
 	explicit := false
@@ -168,11 +197,11 @@ func parseProviderFlag(args []string) (string, bool, []string, error) {
 		arg := args[i]
 		if arg == "--provider" || arg == "-p" {
 			if i+1 >= len(args) {
-				return "", false, nil, errors.New("missing value for --provider; expected codex, gemini, or antigravity")
+				return "", false, nil, errors.New("missing value for --provider; expected codex or antigravity")
 			}
 			value := strings.ToLower(strings.TrimSpace(args[i+1]))
-			if value != "codex" && value != "gemini" && value != "antigravity" {
-				return "", false, nil, errors.New("invalid provider; expected codex, gemini, or antigravity")
+			if value != "codex" && value != "antigravity" {
+				return "", false, nil, errors.New("invalid provider; expected codex or antigravity")
 			}
 			provider = value
 			explicit = true
@@ -181,8 +210,8 @@ func parseProviderFlag(args []string) (string, bool, []string, error) {
 		}
 		if strings.HasPrefix(arg, "--provider=") {
 			value := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(arg, "--provider=")))
-			if value != "codex" && value != "gemini" && value != "antigravity" {
-				return "", false, nil, errors.New("invalid provider; expected codex, gemini, or antigravity")
+			if value != "codex" && value != "antigravity" {
+				return "", false, nil, errors.New("invalid provider; expected codex or antigravity")
 			}
 			provider = value
 			explicit = true
@@ -338,18 +367,6 @@ func printAllProviderStatuses(output io.Writer, s store, client *http.Client) er
 	if accounts, err := s.listedAccounts(); err == nil && len(accounts) > 0 {
 		fmt.Fprintln(output, "== Codex ==")
 		if err := printAllStatuses(output, s, client); err != nil {
-			errs = append(errs, err)
-		}
-		sections++
-	}
-
-	g := newGeminiStore(s)
-	if accounts, err := g.listedAccounts(); err == nil && len(accounts) > 0 {
-		if sections > 0 {
-			fmt.Fprintln(output)
-		}
-		fmt.Fprintln(output, "== Gemini ==")
-		if err := printGeminiStatuses(output, g, client); err != nil {
 			errs = append(errs, err)
 		}
 		sections++

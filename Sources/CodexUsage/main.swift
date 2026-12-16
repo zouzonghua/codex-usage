@@ -46,9 +46,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let accountStore = CodexAccountStore()
     private lazy var authCoordinator = CodexAuthCoordinator(store: self.accountStore)
     private let usageClient = CodexUsageClient()
-    private let geminiStore = GeminiAuthStore()
-    private lazy var geminiCoordinator = GeminiAuthCoordinator(store: self.geminiStore)
-    private let geminiClient = GeminiUsageClient()
     private let antigravityStore = AntigravityAuthStore()
     private let antigravityClient = AntigravityUsageClient()
     private let updateChecker = CodexUpdateChecker()
@@ -62,10 +59,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var usageByAccount: [String: CodexUsage] = [:]
     private var dailyUsageCacheByAccount: [String: DailyUsageCache] = [:]
     private var errorByAccount: [String: CodexUsageError] = [:]
-    private var geminiAccounts: [GeminiAccount] = []
-    private var selectedGeminiAccountID: String?
-    private var geminiUsageByAccount: [String: GeminiUsage] = [:]
-    private var geminiErrorByAccount: [String: CodexUsageError] = [:]
     private var antigravityAccounts: [AntigravityAccount] = []
     private var selectedAntigravityAccountID: String?
     private var antigravityUsageByAccount: [String: AntigravityUsage] = [:]
@@ -105,17 +98,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         self.statusItem.button?.setAccessibilityTitle(self.text.statusAccessibilityTitle)
 
         _ = self.reloadAccounts()
-        self.reloadGeminiAccounts()
         self.reloadAntigravityAccounts()
         self.dailyUsageCacheByAccount = Self.loadDailyUsageCache()
         let savedSelection = UserDefaults.standard.string(forKey: "selectedAccountID")
         self.selectedAccountID = self.accounts.contains { $0.id == savedSelection }
             ? savedSelection
             : self.accounts.first?.id
-        let savedGeminiSelection = UserDefaults.standard.string(forKey: "selectedGeminiAccountID")
-        self.selectedGeminiAccountID = self.geminiAccounts.contains { $0.id == savedGeminiSelection }
-            ? savedGeminiSelection
-            : self.geminiAccounts.first?.id
         let savedAgySelection = UserDefaults.standard.string(forKey: "selectedAntigravityAccountID")
         self.selectedAntigravityAccountID = self.antigravityAccounts.contains { $0.id == savedAgySelection }
             ? savedAgySelection
@@ -167,8 +155,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch self.selectedProvider {
         case .codex:
             self.appendCodexMenuItems(to: menu)
-        case .gemini:
-            self.appendGeminiMenuItems(to: menu)
         case .antigravity:
             self.appendAntigravityMenuItems(to: menu)
         }
@@ -255,49 +241,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(self.viewAccountUsageMenuItem())
         menu.addItem(self.switchCodexAccountMenuItem())
         menu.addItem(self.manageAccountsMenuItem())
-    }
-
-    private func appendGeminiMenuItems(to menu: NSMenu) {
-        if let account = self.selectedGeminiAccount {
-            if !account.email.isEmpty {
-                menu.addItem(self.infoItem(title: account.email))
-                menu.addItem(.separator())
-            }
-            if let usage = self.geminiUsageByAccount[account.cacheKey] {
-                if usage.windows.isEmpty {
-                    menu.addItem(self.infoItem(title: self.text.noUsage))
-                } else {
-                    for window in usage.windows {
-                        menu.addItem(self.infoItem(title: self.text.providerWindow(window)))
-                    }
-                }
-                if let tier = usage.tierName, !tier.isEmpty {
-                    menu.addItem(self.infoItem(title: "\(self.text.plan)：\(tier)"))
-                }
-                menu.addItem(.separator())
-                menu.addItem(self.infoItem(title: self.text.updated(usage.fetchedAt)))
-            } else if self.refreshingAccountID == account.id {
-                menu.addItem(self.infoItem(title: self.text.refreshing))
-            } else {
-                menu.addItem(self.infoItem(title: self.text.noUsage))
-            }
-            if let error = self.geminiErrorByAccount[account.cacheKey] {
-                menu.addItem(self.infoItem(title: self.text.errorMessage(error)))
-            }
-        } else {
-            menu.addItem(self.infoItem(title: self.text.noGeminiAccount))
-            menu.addItem(self.infoItem(title: self.text.geminiLoginHint))
-            menu.addItem(.separator())
-        }
-
-        let refreshItem = NSMenuItem(title: self.text.refresh, action: #selector(refreshMenuAction), keyEquivalent: "r")
-        refreshItem.target = self
-        menu.addItem(refreshItem)
-
-        menu.addItem(.separator())
-        menu.addItem(self.viewGeminiAccountUsageMenuItem())
-        menu.addItem(self.switchGeminiAccountMenuItem())
-        menu.addItem(self.manageGeminiAccountsMenuItem())
     }
 
     private func appendAntigravityMenuItems(to menu: NSMenu) {
@@ -465,10 +408,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         self.accounts.first { $0.id == self.selectedAccountID }
     }
 
-    private var selectedGeminiAccount: GeminiAccount? {
-        self.geminiAccounts.first { $0.id == self.selectedGeminiAccountID }
-    }
-
     private var selectedAntigravityAccount: AntigravityAccount? {
         self.antigravityAccounts.first { $0.id == self.selectedAntigravityAccountID }
     }
@@ -627,74 +566,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func viewGeminiAccountUsageMenuItem() -> NSMenuItem {
-        let parent = NSMenuItem(title: self.text.viewAccountUsage, action: nil, keyEquivalent: "")
-        let submenu = NSMenu(title: self.text.viewAccountUsage)
-        for account in self.geminiAccounts {
-            let item = NSMenuItem(
-                title: self.text.geminiAccountName(account),
-                action: #selector(selectGeminiUsageAccount(_:)),
-                keyEquivalent: "")
-            item.target = self
-            item.representedObject = account.id
-            item.state = account.id == self.selectedGeminiAccountID ? .on : .off
-            submenu.addItem(item)
-        }
-        parent.submenu = submenu
-        return parent
-    }
-
-    private func switchGeminiAccountMenuItem() -> NSMenuItem {
-        let parent = NSMenuItem(title: self.text.switchGeminiAccount, action: nil, keyEquivalent: "")
-        let submenu = NSMenu(title: self.text.switchGeminiAccount)
-        let systemID = self.geminiAccounts.first(where: { $0.source == .system })?.id
-        for account in self.geminiAccounts {
-            let item = NSMenuItem(
-                title: self.text.geminiAccountName(account),
-                action: #selector(switchGeminiAccount(_:)),
-                keyEquivalent: "")
-            item.target = self
-            item.representedObject = account.id
-            item.state = account.id == systemID ? .on : .off
-            item.isEnabled = self.accountOperationTask == nil
-            submenu.addItem(item)
-        }
-        if !self.geminiAccounts.isEmpty {
-            submenu.addItem(.separator())
-        }
-        let importItem = NSMenuItem(
-            title: self.text.importCurrentGeminiAccount,
-            action: #selector(importGeminiAccount),
-            keyEquivalent: "")
-        importItem.target = self
-        importItem.isEnabled = self.accountOperationTask == nil
-        submenu.addItem(importItem)
-        parent.submenu = submenu
-        return parent
-    }
-
-    private func manageGeminiAccountsMenuItem() -> NSMenuItem {
-        let parent = NSMenuItem(title: self.text.manageAccounts, action: nil, keyEquivalent: "")
-        let submenu = NSMenu(title: self.text.manageAccounts)
-        for account in self.geminiAccounts {
-            let entry = NSMenuItem(title: self.text.geminiAccountName(account), action: nil, keyEquivalent: "")
-            let actions = NSMenu()
-            let current = self.geminiStore.isCurrentAccount(account)
-            let deletion = NSMenuItem(
-                title: current ? self.text.accountInUseGemini : self.text.deleteAccount,
-                action: #selector(deleteGeminiAccount(_:)),
-                keyEquivalent: "")
-            deletion.target = self
-            deletion.representedObject = account.id
-            deletion.isEnabled = !current && self.accountOperationTask == nil
-            actions.addItem(deletion)
-            entry.submenu = actions
-            submenu.addItem(entry)
-        }
-        parent.submenu = submenu
-        return parent
-    }
-
     @objc private func selectProvider(_ sender: NSMenuItem) {
         guard let rawValue = sender.representedObject as? String,
               let provider = UsageProvider(rawValue: rawValue),
@@ -705,87 +576,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         UserDefaults.standard.set(provider.rawValue, forKey: "selectedProvider")
         self.rebuildMenu()
         self.refreshSelectedAccount()
-    }
-
-    @objc private func selectGeminiUsageAccount(_ sender: NSMenuItem) {
-        self.reloadGeminiAccounts()
-        guard let id = sender.representedObject as? String,
-              let account = self.geminiAccounts.first(where: { $0.id == id })
-        else { return }
-        self.cancelRefresh()
-        self.selectedGeminiAccountID = id
-        self.geminiErrorByAccount[account.cacheKey] = nil
-        UserDefaults.standard.set(id, forKey: "selectedGeminiAccountID")
-        self.rebuildMenu()
-        self.refreshSelectedAccount()
-    }
-
-    @objc private func switchGeminiAccount(_ sender: NSMenuItem) {
-        self.reloadGeminiAccounts()
-        guard self.accountOperationTask == nil,
-              let id = sender.representedObject as? String,
-              let account = self.geminiAccounts.first(where: { $0.id == id })
-        else { return }
-        self.cancelRefresh()
-        self.accountOperationTask = Task { @MainActor in
-            defer { self.finishAccountOperation() }
-            do {
-                if account.source == .saved {
-                    _ = try await self.geminiCoordinator.validCredentials(for: account)
-                    try Task.checkCancellation()
-                    _ = try self.geminiStore.switchToAccount(account)
-                }
-                self.reloadGeminiAccounts()
-                self.selectedGeminiAccountID = self.geminiAccounts.first(where: { $0.source == .system })?.id
-                self.geminiErrorByAccount[account.cacheKey] = nil
-                UserDefaults.standard.set(self.selectedGeminiAccountID, forKey: "selectedGeminiAccountID")
-            } catch is CancellationError {
-            } catch {
-                self.showAlert(title: self.text.unableToSwitchAccount, message: self.text.errorMessage(error))
-            }
-        }
-        self.rebuildMenu()
-    }
-
-    @objc private func importGeminiAccount() {
-        guard self.accountOperationTask == nil else { return }
-        do {
-            let imported = try self.geminiStore.importLogin()
-            self.reloadGeminiAccounts()
-            self.selectedGeminiAccountID = self.geminiAccounts.first(where: { $0.cacheKey == imported.cacheKey })?.id
-                ?? self.selectedGeminiAccountID
-            self.rebuildMenu()
-            self.refreshSelectedAccount()
-        } catch {
-            self.showAlert(title: self.text.unableToAddAccount, message: self.text.errorMessage(error))
-        }
-    }
-
-    @objc private func deleteGeminiAccount(_ sender: NSMenuItem) {
-        self.reloadGeminiAccounts()
-        guard self.accountOperationTask == nil,
-              let id = sender.representedObject as? String,
-              let account = self.geminiAccounts.first(where: { $0.id == id })
-        else { return }
-
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = self.text.deleteGeminiAccountTitle(account)
-        alert.informativeText = self.text.deleteAccountMessage
-        alert.addButton(withTitle: self.text.deleteAccount)
-        alert.addButton(withTitle: self.text.cancel)
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-
-        do {
-            try self.geminiStore.removeAccount(account)
-            self.geminiUsageByAccount[account.cacheKey] = nil
-            self.geminiErrorByAccount[account.cacheKey] = nil
-            self.reloadGeminiAccounts()
-            self.rebuildMenu()
-            self.refreshSelectedAccount()
-        } catch {
-            self.showAlert(title: self.text.unableToManageAccount, message: self.text.errorMessage(error))
-        }
     }
 
     @objc private func selectUsageAccount(_ sender: NSMenuItem) {
@@ -875,24 +665,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func reloadGeminiAccounts() {
-        try? self.geminiStore.synchronizeSystemCredentials()
-        let previous = self.selectedGeminiAccount
-        self.geminiAccounts = self.geminiStore.loadAccounts()
-        if !self.geminiAccounts.contains(where: { $0.id == self.selectedGeminiAccountID }) {
-            self.selectedGeminiAccountID = self.geminiAccounts.first(where: { $0.cacheKey == previous?.cacheKey })?.id
-                ?? self.geminiAccounts.first?.id
-            UserDefaults.standard.set(self.selectedGeminiAccountID, forKey: "selectedGeminiAccountID")
-        }
-    }
-
     private func refreshSelectedAccount(ifOlderThan minimumAge: TimeInterval? = nil) {
         switch self.selectedProvider {
         case .codex:
             break
-        case .gemini:
-            self.refreshSelectedGeminiAccount(ifOlderThan: minimumAge)
-            return
         case .antigravity:
             self.refreshAntigravity(ifOlderThan: minimumAge)
             return
@@ -1028,59 +804,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                       self.refreshRequestID == requestID
                 else { return }
                 self.antigravityErrorByAccount[cacheKey] = self.codexError(error)
-            }
-        }
-    }
-
-    private func refreshSelectedGeminiAccount(ifOlderThan minimumAge: TimeInterval? = nil) {
-        self.reloadGeminiAccounts()
-        guard self.accountOperationTask == nil, let account = self.selectedGeminiAccount else {
-            self.rebuildMenu()
-            return
-        }
-        if self.refreshingAccountID == account.id {
-            return
-        }
-        if let minimumAge,
-           let usage = self.geminiUsageByAccount[account.cacheKey],
-           Date().timeIntervalSince(usage.fetchedAt) < minimumAge
-        {
-            return
-        }
-        self.cancelRefresh()
-        let requestID = UUID()
-        self.refreshRequestID = requestID
-        self.refreshingAccountID = account.id
-        self.geminiErrorByAccount[account.cacheKey] = nil
-        self.rebuildMenu()
-        let client = self.geminiClient
-        let cacheKey = account.cacheKey
-        self.refreshTask = Task { @MainActor in
-            defer {
-                if self.refreshRequestID == requestID {
-                    self.refreshingAccountID = nil
-                    self.refreshTask = nil
-                    self.refreshRequestID = nil
-                    self.rebuildMenu()
-                }
-            }
-            do {
-                let (usage, _) = try await self.geminiCoordinator.fetchUsage(for: account, client: client)
-                try Task.checkCancellation()
-                guard self.selectedProvider == .gemini,
-                      self.selectedGeminiAccount?.cacheKey == cacheKey,
-                      self.refreshRequestID == requestID
-                else { return }
-                self.geminiUsageByAccount[cacheKey] = usage
-                self.geminiErrorByAccount[cacheKey] = nil
-            } catch is CancellationError {
-            } catch {
-                guard !Task.isCancelled,
-                      self.selectedProvider == .gemini,
-                      self.selectedGeminiAccount?.cacheKey == cacheKey,
-                      self.refreshRequestID == requestID
-                else { return }
-                self.geminiErrorByAccount[cacheKey] = self.codexError(error)
             }
         }
     }
@@ -1350,17 +1073,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .antigravity:
             guard let account = self.selectedAntigravityAccount,
                   let usage = self.antigravityUsageByAccount[account.cacheKey]
-            else {
-                self.statusItem.button?.image = CodexStatusIcon.image(primaryRemaining: nil, weeklyRemaining: nil)
-                return
-            }
-            self.statusItem.button?.image = CodexStatusIcon.image(
-                primaryRemaining: usage.primaryRemainingPercent,
-                weeklyRemaining: usage.secondaryRemainingPercent)
-            return
-        case .gemini:
-            guard let account = self.selectedGeminiAccount,
-                  let usage = self.geminiUsageByAccount[account.cacheKey]
             else {
                 self.statusItem.button?.image = CodexStatusIcon.image(primaryRemaining: nil, weeklyRemaining: nil)
                 return

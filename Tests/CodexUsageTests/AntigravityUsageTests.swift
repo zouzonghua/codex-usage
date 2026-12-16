@@ -1,0 +1,63 @@
+import Foundation
+import Testing
+@testable import CodexUsageCore
+
+struct AntigravityUsageTests {
+    @Test func decodesAntigravityUsageJSON() throws {
+        let payload = Data(#"""
+        {
+            "status": "SUCCESS",
+            "command": {
+                "name": "usage",
+                "data": {
+                    "groups": [
+                        {
+                            "name": "Models",
+                            "buckets": [
+                                {"id": "weekly", "window": "weekly", "remaining_fraction": 0.1137, "reset_time": "2099-01-02T00:00:00Z"},
+                                {"id": "5h", "window": "5h", "remaining_fraction": 0.711, "reset_time": "2099-01-01T05:00:00Z"}
+                            ]
+                        }
+                    ]
+                }
+            }
+        }
+        """#.utf8)
+
+        let usage = try AntigravityUsageClient.decodeUsageResponse(data: payload)
+
+        #expect(usage.windows.count == 2)
+        #expect(usage.windows[0].label == "5-hour")
+        #expect(usage.windows[0].remainingPercent == 71)
+        #expect(usage.windows[1].label == "Weekly")
+        #expect(usage.windows[1].remainingPercent == 11)
+    }
+
+    @Test func importsAndSwitchesBetweenMultipleAntigravityAccounts() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("agy-store-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let systemHome = root.appendingPathComponent("system-agy", isDirectory: true)
+        let appSupport = root.appendingPathComponent("app-support", isDirectory: true)
+        try FileManager.default.createDirectory(at: systemHome, withIntermediateDirectories: true)
+
+        let tokenURL = systemHome.appendingPathComponent(AntigravityAuthStore.tokenFileName)
+        try Data(#"{"id_token_email":"agy1@example.com","token":"t1"}"#.utf8).write(to: tokenURL)
+
+        let store = AntigravityAuthStore(
+            applicationSupportURL: appSupport,
+            environment: ["ANTIGRAVITY_HOME": systemHome.path])
+        let account1 = try store.importLogin()
+        #expect(account1.email == "agy1@example.com")
+
+        try Data(#"{"id_token_email":"agy2@example.com","token":"t2"}"#.utf8).write(to: tokenURL)
+        #expect(store.loadAccounts().count == 2)
+
+        let switched = try store.switchToAccount(account1)
+        #expect(switched.email == "agy1@example.com")
+        #expect(store.loadAccounts().count == 2)
+        #expect(throws: CodexUsageError.currentAccountRemoval) {
+            try store.removeAccount(account1)
+        }
+    }
+}

@@ -99,7 +99,7 @@ fi
 test "${LOGIN_FAIL:-0}" = 0
 DEVICE
 chmod +x "$fixture/bin/codex"
-if LOGIN_FAIL=1 "$cli" login; then
+if LOGIN_FAIL=1 "$cli" -p codex login; then
     echo "Expected failed device login to reject staged credentials" >&2
     exit 1
 fi
@@ -111,7 +111,7 @@ if "$cli" accounts | grep -q "gamma@example.test"; then
 fi
 cmp "$CODEX_HOME/auth.json" "$fixture/other/auth.json"
 rm "$LOGIN_HOME_LOG"
-if LOGIN_BROWSER=1 LOGIN_CANCEL=1 "$cli" login --browser; then
+if LOGIN_BROWSER=1 LOGIN_CANCEL=1 "$cli" -p codex login --browser; then
     echo "Expected cancelled device login to reject staged credentials" >&2
     exit 1
 fi
@@ -122,22 +122,22 @@ if "$cli" accounts | grep -q "gamma@example.test"; then
     echo "Cancelled login unexpectedly saved an account" >&2
     exit 1
 fi
-LOGIN_BROWSER=1 OPENAI_API_KEY=fixture "$cli" login --browser 2>"$fixture/browser-hint"
+LOGIN_BROWSER=1 OPENAI_API_KEY=fixture "$cli" -p codex login --browser 2>"$fixture/browser-hint"
 grep -F "ssh -N -o ExitOnForwardFailure=yes -L localhost:1455:localhost:1455 -- '$(id -un)@$(hostname)'" "$fixture/browser-hint"
 test ! -e "$(cat "$LOGIN_HOME_LOG")"
 cmp "$CODEX_HOME/auth.json" "$fixture/other/auth.json"
 gamma_id="$("$cli" accounts | awk '$2 == "gamma@example.test" {print $1}')"
-"$cli" login
+printf '1\n' | "$cli" login
 test "$("$cli" accounts | awk '$2 == "gamma@example.test" {print $1}')" = "$gamma_id"
 gamma_auth="$XDG_DATA_HOME/CodexUsage/accounts/$gamma_id/auth.json"
-if LOGIN_FIXTURE="$fixture/alpha.json" "$cli" login "$gamma_id"; then
+if LOGIN_FIXTURE="$fixture/alpha.json" "$cli" -p codex login "$gamma_id"; then
     echo 'Expected reauthorization to reject a different account' >&2
     exit 1
 fi
 test ! -e "$(cat "$LOGIN_HOME_LOG")"
 cmp "$gamma_auth" "$LOGIN_FIXTURE"
 sed 's/\.fake"/.renewed"/' "$LOGIN_FIXTURE" > "$fixture/reauthorized.json"
-LOGIN_BROWSER=1 LOGIN_FIXTURE="$fixture/reauthorized.json" "$cli" login "$gamma_id" --browser
+LOGIN_BROWSER=1 LOGIN_FIXTURE="$fixture/reauthorized.json" "$cli" -p codex login "$gamma_id" --browser
 cmp "$gamma_auth" "$fixture/reauthorized.json"
 cmp "$CODEX_HOME/auth.json" "$fixture/other/auth.json"
 if "$cli" remove "$beta_id"; then

@@ -91,6 +91,16 @@ public struct AntigravityUsageClient: Sendable {
         try? FileManager.default.setAttributes(
             [.posixPermissions: NSNumber(value: Int16(0o600))],
             ofItemAtPath: stagedTokenURL.path)
+        for extra in ["antigravity-oauth-token-unified-session", "settings.json"] {
+            let sourceExtra = store.systemHomeURL.appendingPathComponent(extra, isDirectory: false)
+            if let data = try? Data(contentsOf: sourceExtra) {
+                let targetExtra = agyDir.appendingPathComponent(extra, isDirectory: false)
+                try? data.write(to: targetExtra, options: .atomic)
+                try? FileManager.default.setAttributes(
+                    [.posixPermissions: NSNumber(value: Int16(0o600))],
+                    ofItemAtPath: targetExtra.path)
+            }
+        }
         defer { try? FileManager.default.removeItem(at: tempHome) }
 
         let outputData = try await Self.runUsageCommand(executable: executable, homeDirectory: tempHome)

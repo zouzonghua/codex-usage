@@ -2,13 +2,11 @@ import Foundation
 
 public enum UsageProvider: String, Codable, CaseIterable, Sendable {
     case codex
-    case gemini
     case antigravity
 
     public var displayName: String {
         switch self {
         case .codex: "Codex"
-        case .gemini: "Gemini"
         case .antigravity: "Antigravity"
         }
     }
