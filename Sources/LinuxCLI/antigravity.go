@@ -367,14 +367,15 @@ func parseAntigravityUsage(data []byte) (antigravityStatus, error) {
 	}
 
 	type rawBucket struct {
-		window    string
-		groupName string
-		fraction  float64
-		resetAt   string
+		window     string
+		groupName  string
+		groupIndex int
+		fraction   float64
+		resetAt    string
 	}
 	var raw []rawBucket
 	groupNames := map[string]struct{}{}
-	for _, group := range payload.Command.Data.Groups {
+	for groupIndex, group := range payload.Command.Data.Groups {
 		gName := strings.TrimSpace(group.Name)
 		for _, bucket := range group.Buckets {
 			if bucket.RemainingFraction == nil {
@@ -391,14 +392,26 @@ func parseAntigravityUsage(data []byte) (antigravityStatus, error) {
 				fraction = 1
 			}
 			raw = append(raw, rawBucket{
-				window:    w,
-				groupName: gName,
-				fraction:  fraction,
-				resetAt:   bucket.ResetTime,
+				window:     w,
+				groupName:  gName,
+				groupIndex: groupIndex,
+				fraction:   fraction,
+				resetAt:    bucket.ResetTime,
 			})
 		}
 	}
 
+	groupOrder := func(name string) int {
+		lower := strings.ToLower(name)
+		switch {
+		case strings.Contains(lower, "gemini"):
+			return 0
+		case strings.Contains(lower, "claude") || strings.Contains(lower, "gpt"):
+			return 1
+		default:
+			return 2
+		}
+	}
 	windowOrder := func(w string) int {
 		switch strings.ToLower(w) {
 		case "5h", "5-hour":
@@ -410,6 +423,13 @@ func parseAntigravityUsage(data []byte) (antigravityStatus, error) {
 		}
 	}
 	sort.SliceStable(raw, func(i, j int) bool {
+		gi, gj := groupOrder(raw[i].groupName), groupOrder(raw[j].groupName)
+		if gi != gj {
+			return gi < gj
+		}
+		if raw[i].groupIndex != raw[j].groupIndex {
+			return raw[i].groupIndex < raw[j].groupIndex
+		}
 		return windowOrder(raw[i].window) < windowOrder(raw[j].window)
 	})
 
@@ -534,8 +554,9 @@ func printAntigravityStatuses(output io.Writer, a antigravityStore) error {
 			failed++
 			continue
 		}
+		now := time.Now()
 		for _, w := range status.Windows {
-			fmt.Fprintf(output, "  %s: %s %d%% remaining (%s)\n", w.Label, quotaProgressBar(w.Remaining), w.Remaining, formatResetIn(w.ResetAt, time.Now()))
+			printQuotaLine(output, "  "+w.Label, w.Remaining, w.ResetAt, now)
 		}
 	}
 	if failed != 0 {

@@ -33,6 +33,48 @@ struct AntigravityUsageTests {
         #expect(usage.windows[1].remainingPercent == 11)
     }
 
+    @Test func ordersMultiGroupWindowsByGroupThenCadenceAndIgnoresEpochReset() throws {
+        let payload = Data(#"""
+        {
+            "status": "SUCCESS",
+            "command": {
+                "name": "usage",
+                "data": {
+                    "groups": [
+                        {
+                            "name": "Claude and GPT models",
+                            "buckets": [
+                                {"id": "3p-weekly", "window": "weekly", "remaining_fraction": 1, "reset_time": "1970-01-01T00:00:00Z"},
+                                {"id": "3p-5h", "window": "5h", "remaining_fraction": 1}
+                            ]
+                        },
+                        {
+                            "name": "Gemini Models",
+                            "buckets": [
+                                {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.999, "reset_time": "2099-01-08T00:00:00Z"},
+                                {"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.996, "reset_time": "2099-01-01T05:00:00Z"}
+                            ]
+                        }
+                    ]
+                }
+            }
+        }
+        """#.utf8)
+
+        let usage = try AntigravityUsageClient.decodeUsageResponse(data: payload)
+
+        #expect(usage.windows.map(\.label) == [
+            "Gemini Models (5-hour)",
+            "Gemini Models (Weekly)",
+            "Claude and GPT models (5-hour)",
+            "Claude and GPT models (Weekly)",
+        ])
+        #expect(usage.windows[0].resetAt != nil)
+        #expect(usage.windows[1].resetAt != nil)
+        #expect(usage.windows[2].resetAt == nil)
+        #expect(usage.windows[3].resetAt == nil)
+    }
+
     @Test func importsAndSwitchesBetweenMultipleAntigravityAccounts() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("agy-store-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
