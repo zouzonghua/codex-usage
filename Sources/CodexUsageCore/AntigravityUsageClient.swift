@@ -123,8 +123,8 @@ public struct AntigravityUsageClient: Sendable {
         }
 
         let groups = decoded.command?.data?.groups ?? []
-        var rawBuckets: [(window: String, groupName: String, fraction: Double, resetAt: Date?)] = []
-        for group in groups {
+        var rawBuckets: [(window: String, groupName: String, groupIndex: Int, fraction: Double, resetAt: Date?)] = []
+        for (groupIndex, group) in groups.enumerated() {
             let groupName = group.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             for bucket in group.buckets ?? [] {
                 guard let fraction = bucket.remainingFraction else { continue }
@@ -133,12 +133,20 @@ public struct AntigravityUsageClient: Sendable {
                     ?? bucket.id?.trimmingCharacters(in: .whitespacesAndNewlines)
                     ?? "Quota"
                 let resetAt = bucket.resetTime.flatMap(Self.parseISO8601Date)
-                rawBuckets.append((window: window, groupName: groupName, fraction: fraction, resetAt: resetAt))
+                rawBuckets.append((window: window, groupName: groupName, groupIndex: groupIndex, fraction: fraction, resetAt: resetAt))
             }
         }
 
         rawBuckets.sort { lhs, rhs in
-            Self.windowPriority(lhs.window) < Self.windowPriority(rhs.window)
+            let lhsGroup = Self.groupPriority(lhs.groupName)
+            let rhsGroup = Self.groupPriority(rhs.groupName)
+            if lhsGroup != rhsGroup {
+                return lhsGroup < rhsGroup
+            }
+            if lhs.groupIndex != rhs.groupIndex {
+                return lhs.groupIndex < rhs.groupIndex
+            }
+            return Self.windowPriority(lhs.window) < Self.windowPriority(rhs.window)
         }
 
         let multiGroup = Set(rawBuckets.map(\.groupName).filter { !$0.isEmpty }).count > 1
@@ -216,6 +224,13 @@ public struct AntigravityUsageClient: Sendable {
         }
     }
 
+    private static func groupPriority(_ groupName: String) -> Int {
+        let lower = groupName.lowercased()
+        if lower.contains("gemini") { return 0 }
+        if lower.contains("claude") || lower.contains("gpt") { return 1 }
+        return 2
+    }
+
     private static func windowPriority(_ window: String) -> Int {
         switch window.lowercased() {
         case "5h", "5-hour": 0
@@ -235,9 +250,12 @@ public struct AntigravityUsageClient: Sendable {
     private static func parseISO8601Date(_ raw: String) -> Date? {
         let fractional = ISO8601DateFormatter()
         fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: raw) { return date }
+        if let date = fractional.date(from: raw) {
+            return date.timeIntervalSince1970 > 0 ? date : nil
+        }
         let standard = ISO8601DateFormatter()
         standard.formatOptions = [.withInternetDateTime]
-        return standard.date(from: raw)
+        guard let date = standard.date(from: raw), date.timeIntervalSince1970 > 0 else { return nil }
+        return date
     }
 }

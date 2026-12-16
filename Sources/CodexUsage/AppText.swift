@@ -207,9 +207,14 @@ struct AppText {
     }
 
     func providerWindow(_ window: ProviderQuotaWindow) -> String {
-        self.value(
-            "\(window.label) 额度：剩余 \(window.remainingPercent)% · \(self.resetDescription(window.resetAt))",
-            "\(window.label) quota: \(window.remainingPercent)% remaining · \(self.resetDescription(window.resetAt))")
+        guard let resetAt = window.resetAt else {
+            return self.value(
+                "\(window.label) 额度：剩余 \(window.remainingPercent)%",
+                "\(window.label) quota: \(window.remainingPercent)% remaining")
+        }
+        return self.value(
+            "\(window.label) 额度：剩余 \(window.remainingPercent)% · \(self.resetDescription(resetAt))",
+            "\(window.label) quota: \(window.remainingPercent)% remaining · \(self.resetDescription(resetAt))")
     }
 
     func fiveHourQuota(_ window: CodexRateWindow?) -> String {

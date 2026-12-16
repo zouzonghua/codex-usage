@@ -396,13 +396,21 @@ func printWindow(output io.Writer, name string, window *quotaWindow) {
 		fmt.Fprintf(output, "%s: unavailable\n", name)
 		return
 	}
-	fmt.Fprintf(output, "%s: %s %d%% remaining (%s)\n", name, quotaProgressBar(window.Remaining), window.Remaining, formatResetIn(window.ResetAt, time.Now()))
+	printQuotaLine(output, name, window.Remaining, window.ResetAt, time.Now())
+}
+
+func printQuotaLine(output io.Writer, label string, remaining int, resetAt string, now time.Time) {
+	if reset := formatResetIn(resetAt, now); reset != "" {
+		fmt.Fprintf(output, "%s: %s %d%% remaining (%s)\n", label, quotaProgressBar(remaining), remaining, reset)
+		return
+	}
+	fmt.Fprintf(output, "%s: %s %d%% remaining\n", label, quotaProgressBar(remaining), remaining)
 }
 
 func formatResetIn(value string, now time.Time) string {
-	reset, err := time.Parse(time.RFC3339, value)
-	if err != nil || reset.IsZero() {
-		return "Resets unknown"
+	reset, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil || reset.IsZero() || reset.Unix() <= 0 {
+		return ""
 	}
 	diff := reset.Sub(now)
 	if diff <= 0 {

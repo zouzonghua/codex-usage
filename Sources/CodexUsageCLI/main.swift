@@ -297,7 +297,7 @@ struct CodexUsageCommand {
     }
 
     private static func printProviderWindow(_ window: ProviderQuotaWindow, prefix: String = "") {
-        print("\(prefix)\(window.label): \(self.progressBar(window.remainingPercent)) \(window.remainingPercent)% remaining (\(self.resetIn(window.resetAt)))")
+        self.printQuotaLine("\(prefix)\(window.label)", remainingPercent: window.remainingPercent, resetAt: window.resetAt)
     }
 
     private static func printWindow(_ name: String, _ window: CodexRateWindow?) {
@@ -305,11 +305,19 @@ struct CodexUsageCommand {
             print("\(name): unavailable")
             return
         }
-        print("\(name): \(self.progressBar(window.remainingPercent)) \(window.remainingPercent)% remaining (\(self.resetIn(window.resetAt)))")
+        self.printQuotaLine(name, remainingPercent: window.remainingPercent, resetAt: window.resetAt)
     }
 
-    private static func resetIn(_ value: Date?, now: Date = Date()) -> String {
-        guard let value else { return "Resets unknown" }
+    private static func printQuotaLine(_ label: String, remainingPercent: Int, resetAt: Date?) {
+        if let reset = self.resetIn(resetAt) {
+            print("\(label): \(self.progressBar(remainingPercent)) \(remainingPercent)% remaining (\(reset))")
+        } else {
+            print("\(label): \(self.progressBar(remainingPercent)) \(remainingPercent)% remaining")
+        }
+    }
+
+    private static func resetIn(_ value: Date?, now: Date = Date()) -> String? {
+        guard let value, value.timeIntervalSince1970 > 0 else { return nil }
         let diff = value.timeIntervalSince(now)
         if diff <= 0 { return "Resets now" }
         let totalMinutes = Int(diff / 60)

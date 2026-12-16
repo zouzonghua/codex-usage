@@ -41,6 +41,52 @@ func TestParseAntigravityUsage(t *testing.T) {
 	}
 }
 
+func TestParseAntigravityUsageMultiGroupOrdering(t *testing.T) {
+	payload := []byte(`{
+		"status": "SUCCESS",
+		"command": {
+			"name": "usage",
+			"data": {
+				"groups": [
+					{
+						"name": "Claude and GPT models",
+						"buckets": [
+							{"id": "3p-weekly", "window": "weekly", "remaining_fraction": 1},
+							{"id": "3p-5h", "window": "5h", "remaining_fraction": 1}
+						]
+					},
+					{
+						"name": "Gemini Models",
+						"buckets": [
+							{"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.999, "reset_time": "2099-01-08T00:00:00Z"},
+							{"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.996, "reset_time": "2099-01-01T05:00:00Z"}
+						]
+					}
+				]
+			}
+		}
+	}`)
+
+	status, err := parseAntigravityUsage(payload)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	wantLabels := []string{
+		"Gemini Models (5-hour)",
+		"Gemini Models (Weekly)",
+		"Claude and GPT models (5-hour)",
+		"Claude and GPT models (Weekly)",
+	}
+	if len(status.Windows) != len(wantLabels) {
+		t.Fatalf("expected %d windows, got %+v", len(wantLabels), status.Windows)
+	}
+	for i, want := range wantLabels {
+		if status.Windows[i].Label != want {
+			t.Fatalf("window[%d]: got %q, want %q", i, status.Windows[i].Label, want)
+		}
+	}
+}
+
 func TestQuotaProgressBarAndProviderFlag(t *testing.T) {
 	if got := quotaProgressBar(0); got != "[░░░░░░░░░░]" {
 		t.Fatalf("unexpected 0%% bar: %s", got)
@@ -67,6 +113,18 @@ func TestQuotaProgressBarAndProviderFlag(t *testing.T) {
 	}
 	if got := formatResetIn("2026-12-20T09:00:00Z", now); got != "Resets in 3d 18h" {
 		t.Fatalf("unexpected day reset format: %s", got)
+	}
+	if got := formatResetIn("", now); got != "" {
+		t.Fatalf("expected empty reset format for empty input, got %q", got)
+	}
+	if got := formatResetIn("1970-01-01T00:00:00Z", now); got != "" {
+		t.Fatalf("expected empty reset format for unix epoch, got %q", got)
+	}
+
+	var out bytes.Buffer
+	printQuotaLine(&out, "  Claude and GPT models (5-hour)", 100, "", now)
+	if got, want := out.String(), "  Claude and GPT models (5-hour): [██████████] 100% remaining\n"; got != want {
+		t.Fatalf("unexpected quota line without reset: got %q, want %q", got, want)
 	}
 }
 
