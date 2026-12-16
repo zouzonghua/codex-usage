@@ -81,7 +81,7 @@ ssh -o ExitOnForwardFailure=yes -L localhost:1455:localhost:1455 user@debian-hos
 
 `cu status` 按账号显示套餐、额度、可用重置次数和订阅到期时间，当前账号前加 `*`。重置和到期时间按系统时区显示，JSON 时间采用带时区偏移的 RFC3339 格式。脚本可继续用 `cu status --json` 获取当前账号的额度。
 
-`cu switch <id> --close-codex` 会向当前用户的 Codex 进程发送 `SIGTERM`，最多等待 5 秒。若仍有进程未退出，命令会列出 PID 并保留当前凭据。
+`cu switch <id>`（及 `cu switch -p antigravity <id>`）切换凭据后，会自动关闭当前用户的 Codex / Antigravity 运行中进程（先发送 `SIGTERM` 等待最多 3 秒，若有残留再以 `SIGKILL` 兜底），避免旧会话继续使用原账号或覆盖凭据。
 
 `import` 默认保存当前登录，也可以导入指定目录中的 `auth.json`。账号 ID 从 `accounts` 获取，`*` 标记当前文件中的账号。导入和查询需要 ChatGPT OAuth 登录。
 

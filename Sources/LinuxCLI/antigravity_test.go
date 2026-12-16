@@ -172,6 +172,24 @@ func TestAntigravityStoreImportAndSwitch(t *testing.T) {
 	if err := a.removeSaved(id1); err == nil {
 		t.Fatalf("expected error removing active antigravity account")
 	}
+	if err := a.switchTargetAvailable(id1); err != nil {
+		t.Fatalf("expected valid switch target, got %v", err)
+	}
+	if err := a.switchTargetAvailable("missing"); err == nil {
+		t.Fatalf("expected error for missing switch target")
+	}
+}
+
+func TestValidateSwitchArgs(t *testing.T) {
+	if err := validateArgs([]string{"switch", "abc"}); err != nil {
+		t.Fatalf("expected switch <id> to be valid, got %v", err)
+	}
+	if err := validateArgs([]string{"switch", "abc", "--close-codex"}); err == nil {
+		t.Fatalf("expected removed --close-codex flag to fail validation")
+	}
+	if err := validateArgs([]string{"switch", "abc", "--close-agy"}); err == nil {
+		t.Fatalf("expected removed --close-agy flag to fail validation")
+	}
 }
 
 func TestSelectLoginProvider(t *testing.T) {
