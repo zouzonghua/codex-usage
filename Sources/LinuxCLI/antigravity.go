@@ -196,6 +196,26 @@ func (a antigravityStore) archive(login antigravityLogin) (string, error) {
 	return id, nil
 }
 
+func (a antigravityStore) switchTargetAvailable(id string) error {
+	if id == "system" {
+		data, err := readAuth(a.activeTokenPath())
+		if err != nil {
+			return err
+		}
+		_, err = parseAntigravityLogin(data)
+		return err
+	}
+	if !profileID.MatchString(id) {
+		return errors.New("unknown Antigravity account ID; run accounts -p antigravity to list IDs")
+	}
+	data, err := readAuth(a.profileTokenPath(id))
+	if err != nil {
+		return err
+	}
+	_, err = parseAntigravityLogin(data)
+	return err
+}
+
 func (a antigravityStore) activate(id string) (antigravityLogin, error) {
 	if id == "system" {
 		data, err := readAuth(a.activeTokenPath())
@@ -606,11 +626,17 @@ func runAntigravityCommand(codexStore store, args []string) error {
 		fmt.Printf("Saved %s\n", login.label(id))
 		return nil
 	case "switch":
+		if err := a.switchTargetAvailable(args[1]); err != nil {
+			return err
+		}
 		login, err := a.activate(args[1])
 		if err != nil {
 			return err
 		}
-		fmt.Printf("Active Antigravity login: %s.\n", login.label(args[1]))
+		if err := closeAgy(); err != nil {
+			return err
+		}
+		fmt.Printf("Active Antigravity login: %s. Start a new agy session.\n", login.label(args[1]))
 		return nil
 	case "remove":
 		return a.removeSaved(args[1])

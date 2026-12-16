@@ -2,8 +2,10 @@
 
 package main
 
-import "errors"
-
 func closeCodex() error {
-	return errors.New("--close-codex requires Linux")
+	return nil
+}
+
+func closeAgy() error {
+	return nil
 }
