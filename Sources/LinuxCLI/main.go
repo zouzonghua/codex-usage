@@ -103,7 +103,7 @@ func run(name string, args []string) error {
 	case "gemini":
 		return runGeminiCommand(s, args)
 	case "antigravity":
-		return runAntigravityCommand(args)
+		return runAntigravityCommand(s, args)
 	}
 
 	switch command {
@@ -355,13 +355,13 @@ func printAllProviderStatuses(output io.Writer, s store, client *http.Client) er
 		sections++
 	}
 
-	if _, err := findAgyExecutable(); err == nil {
+	a := newAntigravityStore(s)
+	if accounts, err := a.listedAccounts(); err == nil && len(accounts) > 0 {
 		if sections > 0 {
 			fmt.Fprintln(output)
 		}
 		fmt.Fprintln(output, "== Antigravity ==")
-		if err := printAntigravityStatus(output); err != nil {
-			fmt.Fprintf(output, "  Quota unavailable: %v\n", err)
+		if err := printAntigravityStatuses(output, a); err != nil {
 			errs = append(errs, err)
 		}
 		sections++

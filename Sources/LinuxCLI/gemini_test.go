@@ -207,3 +207,49 @@ func TestQuotaProgressBarAndProviderFlag(t *testing.T) {
 		t.Fatalf("unexpected day reset format: %s", got)
 	}
 }
+
+func TestAntigravityStoreImportAndSwitch(t *testing.T) {
+	root := t.TempDir()
+	systemHome := filepath.Join(root, "system-agy")
+	if err := os.MkdirAll(systemHome, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ANTIGRAVITY_HOME", systemHome)
+
+	if err := os.WriteFile(filepath.Join(systemHome, agyTokenFileName), []byte(`{"email":"agy1@example.com","token":"t1"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	a := newAntigravityStore(store{root: filepath.Join(root, "app")})
+	login1, err := parseAntigravityLogin([]byte(`{"email":"agy1@example.com","token":"t1"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id1, err := a.archive(login1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(systemHome, agyTokenFileName), []byte(`{"email":"agy2@example.com","token":"t2"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	accounts, err := a.listedAccounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(accounts) != 2 {
+		t.Fatalf("expected 2 antigravity accounts, got %d", len(accounts))
+	}
+
+	switched, err := a.activate(id1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if switched.email != "agy1@example.com" {
+		t.Fatalf("expected agy1@example.com, got %s", switched.email)
+	}
+	if err := a.removeSaved(id1); err == nil {
+		t.Fatalf("expected error removing active antigravity account")
+	}
+}

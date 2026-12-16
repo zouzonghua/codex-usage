@@ -67,7 +67,36 @@ public struct AntigravityUsageClient: Sendable {
             throw CodexUsageError.network("未找到 agy 命令，请先安装 Antigravity CLI。")
         }
 
-        let outputData = try await Self.runUsageCommand(executable: executable)
+        let outputData = try await Self.runUsageCommand(executable: executable, homeDirectory: nil)
+        return try Self.decodeUsageResponse(data: outputData)
+    }
+
+    public func fetchUsage(for account: AntigravityAccount, store: AntigravityAuthStore) async throws -> AntigravityUsage {
+        if account.source == .system {
+            return try await self.fetchUsage()
+        }
+        guard let executable = self.executableOverride ?? Self.executableURL(),
+              FileManager.default.isExecutableFile(atPath: executable.path)
+        else {
+            throw CodexUsageError.network("未找到 agy 命令，请先安装 Antigravity CLI。")
+        }
+
+        let originalToken = try store.tokenData(for: account)
+        let tempHome = FileManager.default.temporaryDirectory
+            .appendingPathComponent("agy-query-\(UUID().uuidString)", isDirectory: true)
+        let agyDir = tempHome.appendingPathComponent(".gemini/antigravity-cli", isDirectory: true)
+        let stagedTokenURL = agyDir.appendingPathComponent(AntigravityAuthStore.tokenFileName, isDirectory: false)
+        try FileManager.default.createDirectory(at: agyDir, withIntermediateDirectories: true)
+        try originalToken.write(to: stagedTokenURL, options: .atomic)
+        try? FileManager.default.setAttributes(
+            [.posixPermissions: NSNumber(value: Int16(0o600))],
+            ofItemAtPath: stagedTokenURL.path)
+        defer { try? FileManager.default.removeItem(at: tempHome) }
+
+        let outputData = try await Self.runUsageCommand(executable: executable, homeDirectory: tempHome)
+        if let updatedToken = try? Data(contentsOf: stagedTokenURL), !updatedToken.isEmpty, updatedToken != originalToken {
+            _ = try? store.replaceToken(for: account, with: updatedToken, expectedData: originalToken)
+        }
         return try Self.decodeUsageResponse(data: outputData)
     }
 
@@ -138,13 +167,19 @@ public struct AntigravityUsageClient: Sendable {
         return paths.first(where: { fileManager.isExecutableFile(atPath: $0) }).map { URL(fileURLWithPath: $0) }
     }
 
-    private static func runUsageCommand(executable: URL) async throws -> Data {
+    private static func runUsageCommand(executable: URL, homeDirectory: URL?) async throws -> Data {
         try await withCheckedThrowingContinuation { continuation in
             let process = Process()
             let output = Pipe()
             let errorPipe = Pipe()
             process.executableURL = executable
             process.arguments = ["usage", "--json"]
+            if let homeDirectory {
+                var env = ProcessInfo.processInfo.environment
+                env["HOME"] = homeDirectory.path
+                env["ANTIGRAVITY_HOME"] = nil
+                process.environment = env
+            }
             process.standardOutput = output
             process.standardError = errorPipe
             process.terminationHandler = { proc in

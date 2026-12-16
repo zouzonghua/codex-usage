@@ -69,7 +69,10 @@ struct CodexUsageCommand {
             let lock = try self.acquireStoreLock(store)
             defer { close(lock) }
             if !explicitProvider, commandArgs == ["status"] {
-                try await self.runAllProvidersStatus(codexStore: store, geminiStore: GeminiAuthStore())
+                try await self.runAllProvidersStatus(
+                    codexStore: store,
+                    geminiStore: GeminiAuthStore(),
+                    antigravityStore: AntigravityAuthStore())
                 return
             }
             switch provider {
@@ -78,7 +81,7 @@ struct CodexUsageCommand {
             case .gemini:
                 try await self.runGemini(commandArgs, store: GeminiAuthStore())
             case .antigravity:
-                try await self.runAntigravity(commandArgs)
+                try await self.runAntigravity(commandArgs, store: AntigravityAuthStore())
             }
         } catch {
             FileHandle.standardError.write(Data("\(self.commandName): \(error.localizedDescription)\n".utf8))
@@ -236,35 +239,67 @@ struct CodexUsageCommand {
     }
 
     @MainActor
-    private static func runAntigravity(_ arguments: [String]) async throws {
+    private static func runAntigravity(_ arguments: [String], store: AntigravityAuthStore) async throws {
         switch arguments.first {
         case "status" where arguments.count == 1 || arguments == ["status", "--json"]:
-            let usage = try await AntigravityUsageClient().fetchUsage()
+            guard let active = store.loadAccounts().first(where: { $0.source == .system }) else {
+                throw CommandError("No active Antigravity login found. Run agy login first.")
+            }
+            let usage = try await AntigravityUsageClient().fetchUsage(for: active, store: store)
             if arguments.count == 2 {
                 let encoder = JSONEncoder()
                 encoder.dateEncodingStrategy = .iso8601
                 encoder.outputFormatting = [.sortedKeys]
-                let payload = AntigravityStatus(windows: usage.windows)
+                let payload = AntigravityStatus(account: active.displayName, windows: usage.windows)
                 print(String(decoding: try encoder.encode(payload), as: UTF8.self))
             } else {
-                print("Account: Antigravity (agy)")
-                if usage.windows.isEmpty {
-                    print("Quota: unavailable")
-                } else {
-                    for window in usage.windows {
-                        self.printProviderWindow(window)
+                let accounts = store.loadAccounts()
+                for (index, account) in accounts.enumerated() {
+                    if index > 0 { print("") }
+                    let marker = account.source == .system ? "*" : " "
+                    print("\(marker) \(account.displayName) (\(account.id))")
+                    do {
+                        let accUsage = try await AntigravityUsageClient().fetchUsage(for: account, store: store)
+                        for window in accUsage.windows {
+                            self.printProviderWindow(window, prefix: "  ")
+                        }
+                    } catch {
+                        print("  Quota unavailable: \(error.localizedDescription)")
                     }
                 }
             }
         case "accounts" where arguments.count == 1:
-            print("* system\tAntigravity (agy)")
+            for account in store.loadAccounts() {
+                let marker = account.source == .system ? "*" : " "
+                print("\(marker) \(account.id)\t\(account.displayName)")
+            }
+        case "import" where arguments.count <= 2:
+            let home = arguments.dropFirst().first.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            let account = try store.importLogin(at: home ?? store.systemHomeURL)
+            print("Saved \(account.displayName)")
+        case "switch" where arguments.count == 2:
+            guard let account = store.loadAccounts().first(where: { $0.id == arguments[1] }) else {
+                throw CommandError("Unknown Antigravity account ID. Run \(self.commandName) accounts --provider antigravity to list IDs.")
+            }
+            let switched = try store.switchToAccount(account)
+            print("Active Antigravity login: \(switched.displayName).")
+        case "remove" where arguments.count == 2:
+            guard let account = store.loadAccounts().first(where: { $0.id == arguments[1] }) else {
+                throw CommandError("Unknown Antigravity account ID. Run \(self.commandName) accounts --provider antigravity to list IDs.")
+            }
+            try store.removeAccount(account)
+            print("Removed \(account.displayName)")
         default:
             throw CommandError(self.help)
         }
     }
 
     @MainActor
-    private static func runAllProvidersStatus(codexStore: CodexAccountStore, geminiStore: GeminiAuthStore) async throws {
+    private static func runAllProvidersStatus(
+        codexStore: CodexAccountStore,
+        geminiStore: GeminiAuthStore,
+        antigravityStore: AntigravityAuthStore) async throws
+    {
         var sections = 0
 
         let codexAccounts = codexStore.loadAccounts()
@@ -309,17 +344,23 @@ struct CodexUsageCommand {
             sections += 1
         }
 
-        if AntigravityUsageClient.executableURL() != nil {
+        let agyAccounts = antigravityStore.loadAccounts()
+        if !agyAccounts.isEmpty {
             if sections > 0 { print("") }
             print("== Antigravity ==")
-            print("* Antigravity (agy) (system)")
-            do {
-                let usage = try await AntigravityUsageClient().fetchUsage()
-                for window in usage.windows {
-                    self.printProviderWindow(window, prefix: "  ")
+            let client = AntigravityUsageClient()
+            for (index, account) in agyAccounts.enumerated() {
+                if index > 0 { print("") }
+                let marker = account.source == .system ? "*" : " "
+                print("\(marker) \(account.displayName) (\(account.id))")
+                do {
+                    let usage = try await client.fetchUsage(for: account, store: antigravityStore)
+                    for window in usage.windows {
+                        self.printProviderWindow(window, prefix: "  ")
+                    }
+                } catch {
+                    print("  Quota unavailable: \(error.localizedDescription)")
                 }
-            } catch {
-                print("  Quota unavailable: \(error.localizedDescription)")
             }
             sections += 1
         }
@@ -412,7 +453,7 @@ struct CodexUsageCommand {
 
     private struct AntigravityStatus: Encodable {
         let provider = "antigravity"
-        let account = "Antigravity (agy)"
+        let account: String
         let windows: [ProviderQuotaWindow]
     }
 }

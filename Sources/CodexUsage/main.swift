@@ -49,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let geminiStore = GeminiAuthStore()
     private lazy var geminiCoordinator = GeminiAuthCoordinator(store: self.geminiStore)
     private let geminiClient = GeminiUsageClient()
+    private let antigravityStore = AntigravityAuthStore()
     private let antigravityClient = AntigravityUsageClient()
     private let updateChecker = CodexUpdateChecker()
     private var statusItem: NSStatusItem!
@@ -65,8 +66,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var selectedGeminiAccountID: String?
     private var geminiUsageByAccount: [String: GeminiUsage] = [:]
     private var geminiErrorByAccount: [String: CodexUsageError] = [:]
-    private var antigravityUsage: AntigravityUsage?
-    private var antigravityError: CodexUsageError?
+    private var antigravityAccounts: [AntigravityAccount] = []
+    private var selectedAntigravityAccountID: String?
+    private var antigravityUsageByAccount: [String: AntigravityUsage] = [:]
+    private var antigravityErrorByAccount: [String: CodexUsageError] = [:]
     private var refreshTimer: Timer?
     private var clockTimer: Timer?
     private var refreshTask: Task<Void, Never>?
@@ -103,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         _ = self.reloadAccounts()
         self.reloadGeminiAccounts()
+        self.reloadAntigravityAccounts()
         self.dailyUsageCacheByAccount = Self.loadDailyUsageCache()
         let savedSelection = UserDefaults.standard.string(forKey: "selectedAccountID")
         self.selectedAccountID = self.accounts.contains { $0.id == savedSelection }
@@ -112,6 +116,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         self.selectedGeminiAccountID = self.geminiAccounts.contains { $0.id == savedGeminiSelection }
             ? savedGeminiSelection
             : self.geminiAccounts.first?.id
+        let savedAgySelection = UserDefaults.standard.string(forKey: "selectedAntigravityAccountID")
+        self.selectedAntigravityAccountID = self.antigravityAccounts.contains { $0.id == savedAgySelection }
+            ? savedAgySelection
+            : self.antigravityAccounts.first?.id
         self.rebuildMenu()
         self.refreshSelectedAccount()
 
@@ -293,34 +301,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func appendAntigravityMenuItems(to menu: NSMenu) {
-        menu.addItem(self.infoItem(title: self.text.antigravityTitle))
-        menu.addItem(.separator())
+        if let account = self.selectedAntigravityAccount {
+            menu.addItem(self.infoItem(title: account.displayName))
+            menu.addItem(.separator())
 
-        if let usage = self.antigravityUsage {
-            if usage.windows.isEmpty {
-                menu.addItem(self.infoItem(title: self.text.noUsage))
+            if let usage = self.antigravityUsageByAccount[account.cacheKey] {
+                if usage.windows.isEmpty {
+                    menu.addItem(self.infoItem(title: self.text.noUsage))
+                } else {
+                    for window in usage.windows {
+                        menu.addItem(self.infoItem(title: self.text.providerWindow(window)))
+                    }
+                }
+                menu.addItem(.separator())
+                menu.addItem(self.infoItem(title: self.text.updated(usage.fetchedAt)))
+            } else if self.refreshingAccountID == account.id {
+                menu.addItem(self.infoItem(title: self.text.refreshing))
             } else {
-                for window in usage.windows {
-                    menu.addItem(self.infoItem(title: self.text.providerWindow(window)))
+                menu.addItem(self.infoItem(title: self.text.noUsage))
+            }
+            if let error = self.antigravityErrorByAccount[account.cacheKey] {
+                menu.addItem(self.infoItem(title: self.text.errorMessage(error)))
+                if error == .unauthorized {
+                    menu.addItem(self.infoItem(title: self.text.antigravityLoginHint))
                 }
             }
-            menu.addItem(.separator())
-            menu.addItem(self.infoItem(title: self.text.updated(usage.fetchedAt)))
-        } else if self.refreshingAccountID == "antigravity" {
-            menu.addItem(self.infoItem(title: self.text.refreshing))
         } else {
-            menu.addItem(self.infoItem(title: self.text.noUsage))
-        }
-        if let error = self.antigravityError {
-            menu.addItem(self.infoItem(title: self.text.errorMessage(error)))
-            if error == .unauthorized {
-                menu.addItem(self.infoItem(title: self.text.antigravityLoginHint))
-            }
+            menu.addItem(self.infoItem(title: self.text.noAntigravityAccount))
+            menu.addItem(self.infoItem(title: self.text.antigravityLoginHint))
+            menu.addItem(.separator())
         }
 
         let refreshItem = NSMenuItem(title: self.text.refresh, action: #selector(refreshMenuAction), keyEquivalent: "r")
         refreshItem.target = self
         menu.addItem(refreshItem)
+
+        menu.addItem(.separator())
+        menu.addItem(self.viewAntigravityAccountUsageMenuItem())
+        menu.addItem(self.switchAntigravityAccountMenuItem())
+        menu.addItem(self.manageAntigravityAccountsMenuItem())
     }
 
     private func providerMenuItem() -> NSMenuItem {
@@ -448,6 +467,164 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var selectedGeminiAccount: GeminiAccount? {
         self.geminiAccounts.first { $0.id == self.selectedGeminiAccountID }
+    }
+
+    private var selectedAntigravityAccount: AntigravityAccount? {
+        self.antigravityAccounts.first { $0.id == self.selectedAntigravityAccountID }
+    }
+
+    private func viewAntigravityAccountUsageMenuItem() -> NSMenuItem {
+        let parent = NSMenuItem(title: self.text.viewAccountUsage, action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: self.text.viewAccountUsage)
+        for account in self.antigravityAccounts {
+            let item = NSMenuItem(
+                title: account.displayName,
+                action: #selector(selectAntigravityUsageAccount(_:)),
+                keyEquivalent: "")
+            item.target = self
+            item.representedObject = account.id
+            item.state = account.id == self.selectedAntigravityAccountID ? .on : .off
+            submenu.addItem(item)
+        }
+        parent.submenu = submenu
+        return parent
+    }
+
+    private func switchAntigravityAccountMenuItem() -> NSMenuItem {
+        let parent = NSMenuItem(title: self.text.switchAntigravityAccount, action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: self.text.switchAntigravityAccount)
+        let systemID = self.antigravityAccounts.first(where: { $0.source == .system })?.id
+        for account in self.antigravityAccounts {
+            let item = NSMenuItem(
+                title: account.displayName,
+                action: #selector(switchAntigravityAccount(_:)),
+                keyEquivalent: "")
+            item.target = self
+            item.representedObject = account.id
+            item.state = account.id == systemID ? .on : .off
+            item.isEnabled = self.accountOperationTask == nil
+            submenu.addItem(item)
+        }
+        if !self.antigravityAccounts.isEmpty {
+            submenu.addItem(.separator())
+        }
+        let importItem = NSMenuItem(
+            title: self.text.importCurrentAntigravityAccount,
+            action: #selector(importAntigravityAccount),
+            keyEquivalent: "")
+        importItem.target = self
+        importItem.isEnabled = self.accountOperationTask == nil
+        submenu.addItem(importItem)
+        parent.submenu = submenu
+        return parent
+    }
+
+    private func manageAntigravityAccountsMenuItem() -> NSMenuItem {
+        let parent = NSMenuItem(title: self.text.manageAccounts, action: nil, keyEquivalent: "")
+        let submenu = NSMenu(title: self.text.manageAccounts)
+        for account in self.antigravityAccounts {
+            let entry = NSMenuItem(title: account.displayName, action: nil, keyEquivalent: "")
+            let actions = NSMenu()
+            let current = self.antigravityStore.isCurrentAccount(account)
+            let deletion = NSMenuItem(
+                title: current ? self.text.accountInUseAntigravity : self.text.deleteAccount,
+                action: #selector(deleteAntigravityAccount(_:)),
+                keyEquivalent: "")
+            deletion.target = self
+            deletion.representedObject = account.id
+            deletion.isEnabled = !current && self.accountOperationTask == nil
+            actions.addItem(deletion)
+            entry.submenu = actions
+            submenu.addItem(entry)
+        }
+        parent.submenu = submenu
+        return parent
+    }
+
+    @objc private func selectAntigravityUsageAccount(_ sender: NSMenuItem) {
+        self.reloadAntigravityAccounts()
+        guard let id = sender.representedObject as? String,
+              let account = self.antigravityAccounts.first(where: { $0.id == id })
+        else { return }
+        self.cancelRefresh()
+        self.selectedAntigravityAccountID = id
+        self.antigravityErrorByAccount[account.cacheKey] = nil
+        UserDefaults.standard.set(id, forKey: "selectedAntigravityAccountID")
+        self.rebuildMenu()
+        self.refreshSelectedAccount()
+    }
+
+    @objc private func switchAntigravityAccount(_ sender: NSMenuItem) {
+        self.reloadAntigravityAccounts()
+        guard self.accountOperationTask == nil,
+              let id = sender.representedObject as? String,
+              let account = self.antigravityAccounts.first(where: { $0.id == id })
+        else { return }
+        self.cancelRefresh()
+        do {
+            if account.source == .saved {
+                _ = try self.antigravityStore.switchToAccount(account)
+            }
+            self.reloadAntigravityAccounts()
+            self.selectedAntigravityAccountID = self.antigravityAccounts.first(where: { $0.source == .system })?.id
+            self.antigravityErrorByAccount[account.cacheKey] = nil
+            UserDefaults.standard.set(self.selectedAntigravityAccountID, forKey: "selectedAntigravityAccountID")
+            self.rebuildMenu()
+            self.refreshSelectedAccount()
+        } catch {
+            self.showAlert(title: self.text.unableToSwitchAccount, message: self.text.errorMessage(error))
+        }
+    }
+
+    @objc private func importAntigravityAccount() {
+        guard self.accountOperationTask == nil else { return }
+        do {
+            let imported = try self.antigravityStore.importLogin()
+            self.reloadAntigravityAccounts()
+            self.selectedAntigravityAccountID = self.antigravityAccounts.first(where: { $0.cacheKey == imported.cacheKey })?.id
+                ?? self.selectedAntigravityAccountID
+            self.rebuildMenu()
+            self.refreshSelectedAccount()
+        } catch {
+            self.showAlert(title: self.text.unableToAddAccount, message: self.text.errorMessage(error))
+        }
+    }
+
+    @objc private func deleteAntigravityAccount(_ sender: NSMenuItem) {
+        self.reloadAntigravityAccounts()
+        guard self.accountOperationTask == nil,
+              let id = sender.representedObject as? String,
+              let account = self.antigravityAccounts.first(where: { $0.id == id })
+        else { return }
+
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = self.text.deleteAntigravityAccountTitle(account)
+        alert.informativeText = self.text.deleteAccountMessage
+        alert.addButton(withTitle: self.text.deleteAccount)
+        alert.addButton(withTitle: self.text.cancel)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        do {
+            try self.antigravityStore.removeAccount(account)
+            self.antigravityUsageByAccount[account.cacheKey] = nil
+            self.antigravityErrorByAccount[account.cacheKey] = nil
+            self.reloadAntigravityAccounts()
+            self.rebuildMenu()
+            self.refreshSelectedAccount()
+        } catch {
+            self.showAlert(title: self.text.unableToManageAccount, message: self.text.errorMessage(error))
+        }
+    }
+
+    private func reloadAntigravityAccounts() {
+        let previous = self.selectedAntigravityAccount
+        self.antigravityAccounts = self.antigravityStore.loadAccounts()
+        if !self.antigravityAccounts.contains(where: { $0.id == self.selectedAntigravityAccountID }) {
+            self.selectedAntigravityAccountID = self.antigravityAccounts.first(where: { $0.cacheKey == previous?.cacheKey })?.id
+                ?? self.antigravityAccounts.first?.id
+            UserDefaults.standard.set(self.selectedAntigravityAccountID, forKey: "selectedAntigravityAccountID")
+        }
     }
 
     private func viewGeminiAccountUsageMenuItem() -> NSMenuItem {
@@ -802,15 +979,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func refreshAntigravity(ifOlderThan minimumAge: TimeInterval? = nil) {
-        guard self.accountOperationTask == nil else {
+        self.reloadAntigravityAccounts()
+        guard self.accountOperationTask == nil, let account = self.selectedAntigravityAccount else {
             self.rebuildMenu()
             return
         }
-        if self.refreshingAccountID == "antigravity" {
+        if self.refreshingAccountID == account.id {
             return
         }
         if let minimumAge,
-           let usage = self.antigravityUsage,
+           let usage = self.antigravityUsageByAccount[account.cacheKey],
            Date().timeIntervalSince(usage.fetchedAt) < minimumAge
         {
             return
@@ -818,10 +996,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         self.cancelRefresh()
         let requestID = UUID()
         self.refreshRequestID = requestID
-        self.refreshingAccountID = "antigravity"
-        self.antigravityError = nil
+        self.refreshingAccountID = account.id
+        self.antigravityErrorByAccount[account.cacheKey] = nil
         self.rebuildMenu()
         let client = self.antigravityClient
+        let store = self.antigravityStore
+        let cacheKey = account.cacheKey
         self.refreshTask = Task { @MainActor in
             defer {
                 if self.refreshRequestID == requestID {
@@ -832,20 +1012,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
             do {
-                let usage = try await client.fetchUsage()
+                let usage = try await client.fetchUsage(for: account, store: store)
                 try Task.checkCancellation()
                 guard self.selectedProvider == .antigravity,
+                      self.selectedAntigravityAccount?.cacheKey == cacheKey,
                       self.refreshRequestID == requestID
                 else { return }
-                self.antigravityUsage = usage
-                self.antigravityError = nil
+                self.antigravityUsageByAccount[cacheKey] = usage
+                self.antigravityErrorByAccount[cacheKey] = nil
             } catch is CancellationError {
             } catch {
                 guard !Task.isCancelled,
                       self.selectedProvider == .antigravity,
+                      self.selectedAntigravityAccount?.cacheKey == cacheKey,
                       self.refreshRequestID == requestID
                 else { return }
-                self.antigravityError = self.codexError(error)
+                self.antigravityErrorByAccount[cacheKey] = self.codexError(error)
             }
         }
     }
@@ -1166,9 +1348,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateStatusIcon() {
         switch self.selectedProvider {
         case .antigravity:
+            guard let account = self.selectedAntigravityAccount,
+                  let usage = self.antigravityUsageByAccount[account.cacheKey]
+            else {
+                self.statusItem.button?.image = CodexStatusIcon.image(primaryRemaining: nil, weeklyRemaining: nil)
+                return
+            }
             self.statusItem.button?.image = CodexStatusIcon.image(
-                primaryRemaining: self.antigravityUsage?.primaryRemainingPercent,
-                weeklyRemaining: self.antigravityUsage?.secondaryRemainingPercent)
+                primaryRemaining: usage.primaryRemainingPercent,
+                weeklyRemaining: usage.secondaryRemainingPercent)
             return
         case .gemini:
             guard let account = self.selectedGeminiAccount,

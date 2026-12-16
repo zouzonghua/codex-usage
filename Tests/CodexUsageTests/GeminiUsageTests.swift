@@ -119,4 +119,32 @@ struct GeminiUsageTests {
         #expect(usage.windows[1].label == "Weekly")
         #expect(usage.windows[1].remainingPercent == 11)
     }
+
+    @Test func importsAndSwitchesBetweenMultipleAntigravityAccounts() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("agy-store-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let systemHome = root.appendingPathComponent("system-agy", isDirectory: true)
+        let appSupport = root.appendingPathComponent("app-support", isDirectory: true)
+        try FileManager.default.createDirectory(at: systemHome, withIntermediateDirectories: true)
+
+        let tokenURL = systemHome.appendingPathComponent(AntigravityAuthStore.tokenFileName)
+        try Data(#"{"email":"agy1@example.com","token":"t1"}"#.utf8).write(to: tokenURL)
+
+        let store = AntigravityAuthStore(
+            applicationSupportURL: appSupport,
+            environment: ["ANTIGRAVITY_HOME": systemHome.path])
+        let account1 = try store.importLogin()
+        #expect(account1.email == "agy1@example.com")
+
+        try Data(#"{"email":"agy2@example.com","token":"t2"}"#.utf8).write(to: tokenURL)
+        #expect(store.loadAccounts().count == 2)
+
+        let switched = try store.switchToAccount(account1)
+        #expect(switched.email == "agy1@example.com")
+        #expect(store.loadAccounts().count == 2)
+        #expect(throws: CodexUsageError.currentAccountRemoval) {
+            try store.removeAccount(account1)
+        }
+    }
 }
