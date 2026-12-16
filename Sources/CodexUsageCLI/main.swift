@@ -337,7 +337,7 @@ struct CodexUsageCommand {
     }
 
     private static func printProviderWindow(_ window: ProviderQuotaWindow, prefix: String = "") {
-        print("\(prefix)\(window.label): \(self.progressBar(window.remainingPercent)) \(window.remainingPercent)% remaining (resets: \(self.date(window.resetAt)))")
+        print("\(prefix)\(window.label): \(self.progressBar(window.remainingPercent)) \(window.remainingPercent)% remaining (\(self.resetIn(window.resetAt)))")
     }
 
     private static func printWindow(_ name: String, _ window: CodexRateWindow?) {
@@ -345,7 +345,22 @@ struct CodexUsageCommand {
             print("\(name): unavailable")
             return
         }
-        print("\(name): \(self.progressBar(window.remainingPercent)) \(window.remainingPercent)% remaining (resets: \(self.date(window.resetAt)))")
+        print("\(name): \(self.progressBar(window.remainingPercent)) \(window.remainingPercent)% remaining (\(self.resetIn(window.resetAt)))")
+    }
+
+    private static func resetIn(_ value: Date?, now: Date = Date()) -> String {
+        guard let value else { return "Resets unknown" }
+        let diff = value.timeIntervalSince(now)
+        if diff <= 0 { return "Resets now" }
+        let totalMinutes = Int(diff / 60)
+        if totalMinutes >= 24 * 60 {
+            let days = totalMinutes / (24 * 60)
+            let hours = (totalMinutes % (24 * 60)) / 60
+            return "Resets in \(days)d \(hours)h"
+        }
+        let hours = totalMinutes / 60
+        let minutes = totalMinutes % 60
+        return "Resets in \(hours)h \(minutes)m"
     }
 
     private static func date(_ value: Date?) -> String {

@@ -751,7 +751,7 @@ func printGeminiStatuses(output io.Writer, g geminiStore, client *http.Client) e
 			fmt.Fprintf(output, "  Plan: %s\n", status.Plan)
 		}
 		for _, w := range status.Windows {
-			fmt.Fprintf(output, "  %s: %s %d%% remaining (resets: %s)\n", w.Label, quotaProgressBar(w.Remaining), w.Remaining, localResetTime(w.ResetAt))
+			fmt.Fprintf(output, "  %s: %s %d%% remaining (%s)\n", w.Label, quotaProgressBar(w.Remaining), w.Remaining, formatResetIn(w.ResetAt, time.Now()))
 		}
 	}
 	if failed != 0 {

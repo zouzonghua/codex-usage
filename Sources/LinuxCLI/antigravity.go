@@ -201,7 +201,7 @@ func printAntigravityStatus(output io.Writer) error {
 	}
 	fmt.Fprintf(output, "* %s (system)\n", status.Account)
 	for _, w := range status.Windows {
-		fmt.Fprintf(output, "  %s: %s %d%% remaining (resets: %s)\n", w.Label, quotaProgressBar(w.Remaining), w.Remaining, localResetTime(w.ResetAt))
+		fmt.Fprintf(output, "  %s: %s %d%% remaining (%s)\n", w.Label, quotaProgressBar(w.Remaining), w.Remaining, formatResetIn(w.ResetAt, time.Now()))
 	}
 	return nil
 }

@@ -379,7 +379,27 @@ func printWindow(output io.Writer, name string, window *quotaWindow) {
 		fmt.Fprintf(output, "%s: unavailable\n", name)
 		return
 	}
-	fmt.Fprintf(output, "%s: %s %d%% remaining (resets: %s)\n", name, quotaProgressBar(window.Remaining), window.Remaining, localResetTime(window.ResetAt))
+	fmt.Fprintf(output, "%s: %s %d%% remaining (%s)\n", name, quotaProgressBar(window.Remaining), window.Remaining, formatResetIn(window.ResetAt, time.Now()))
+}
+
+func formatResetIn(value string, now time.Time) string {
+	reset, err := time.Parse(time.RFC3339, value)
+	if err != nil || reset.IsZero() {
+		return "Resets unknown"
+	}
+	diff := reset.Sub(now)
+	if diff <= 0 {
+		return "Resets now"
+	}
+	totalMinutes := int(diff.Minutes())
+	if totalMinutes >= 24*60 {
+		days := totalMinutes / (24 * 60)
+		hours := (totalMinutes % (24 * 60)) / 60
+		return fmt.Sprintf("Resets in %dd %dh", days, hours)
+	}
+	hours := totalMinutes / 60
+	minutes := totalMinutes % 60
+	return fmt.Sprintf("Resets in %dh %dm", hours, minutes)
 }
 
 func localResetTime(value string) string {

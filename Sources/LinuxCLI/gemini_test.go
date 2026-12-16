@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestParseGeminiLoginAndExtractOAuthConfig(t *testing.T) {
@@ -196,5 +197,13 @@ func TestQuotaProgressBarAndProviderFlag(t *testing.T) {
 	provider, explicit, args, err = parseProviderFlag([]string{"status", "-p", "antigravity"})
 	if err != nil || provider != "antigravity" || !explicit || len(args) != 1 {
 		t.Fatalf("unexpected explicit flag parse: provider=%s explicit=%v args=%v err=%v", provider, explicit, args, err)
+	}
+
+	now := time.Date(2026, 12, 16, 15, 0, 0, 0, time.UTC)
+	if got := formatResetIn("2026-12-16T16:35:00Z", now); got != "Resets in 1h 35m" {
+		t.Fatalf("unexpected short reset format: %s", got)
+	}
+	if got := formatResetIn("2026-12-20T09:00:00Z", now); got != "Resets in 3d 18h" {
+		t.Fatalf("unexpected day reset format: %s", got)
 	}
 }

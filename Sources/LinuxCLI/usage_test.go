@@ -218,7 +218,7 @@ func TestStatusQueriesCurrentAndSavedAccounts(t *testing.T) {
 	}
 	for _, expected := range []string{
 		"Plan: pro", "Reset credits: 2", "Subscription expires: 2027-01-15 16:00:00 CST (+08:00)",
-		"5-hour: [████████░░] 75% remaining (resets: 2027-01-15 16:00:00 CST (+08:00))",
+		"5-hour: [████████░░] 75% remaining (Resets in ",
 	} {
 		if !strings.Contains(lines, expected) {
 			t.Fatalf("missing %q in status: %s", expected, lines)
