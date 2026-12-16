@@ -9,9 +9,9 @@ import Darwin
 @main
 struct CodexUsageCommand {
     private static let help = """
-        Usage: \(commandName) <command> [--provider codex|gemini]
+        Usage: \(commandName) <command> [--provider codex|gemini|antigravity]
 
-          status [--json]         Show quota for the active file-based login
+          status [--json]         Show quota for the active login
           accounts                List accounts and their IDs; * marks the active login
           import [home-path]      Save a login from auth.json (or oauth_creds.json for gemini)
           switch <id>             Activate a saved account by its listed ID
@@ -19,7 +19,7 @@ struct CodexUsageCommand {
           help [command]          Show general or command-specific help
 
         Options:
-          -p, --provider <name>   Provider to target: codex (default) or gemini
+          -p, --provider <name>   Provider to target: codex (default), gemini, or antigravity
 
         For automation, use status --json for quota data and accounts to find the ID for switch.
         Successful commands exit with 0. Errors go to stderr and exit with 1.
@@ -73,6 +73,8 @@ struct CodexUsageCommand {
                 try await self.runCodex(commandArgs, store: store)
             case .gemini:
                 try await self.runGemini(commandArgs, store: GeminiAuthStore())
+            case .antigravity:
+                try await self.runAntigravity(commandArgs)
             }
         } catch {
             FileHandle.standardError.write(Data("\(self.commandName): \(error.localizedDescription)\n".utf8))
@@ -226,6 +228,34 @@ struct CodexUsageCommand {
         }
     }
 
+    @MainActor
+    private static func runAntigravity(_ arguments: [String]) async throws {
+        switch arguments.first {
+        case "status" where arguments.count == 1 || arguments == ["status", "--json"]:
+            let usage = try await AntigravityUsageClient().fetchUsage()
+            if arguments.count == 2 {
+                let encoder = JSONEncoder()
+                encoder.dateEncodingStrategy = .iso8601
+                encoder.outputFormatting = [.sortedKeys]
+                let payload = AntigravityStatus(windows: usage.windows)
+                print(String(decoding: try encoder.encode(payload), as: UTF8.self))
+            } else {
+                print("Account: Antigravity (agy)")
+                if usage.windows.isEmpty {
+                    print("Quota: unavailable")
+                } else {
+                    for window in usage.windows {
+                        print("\(window.label): \(window.remainingPercent)% remaining (resets: \(self.date(window.resetAt)))")
+                    }
+                }
+            }
+        case "accounts" where arguments.count == 1:
+            print("* system\tAntigravity (agy)")
+        default:
+            throw CommandError(self.help)
+        }
+    }
+
     private static func printWindow(_ name: String, _ window: CodexRateWindow?) {
         guard let window else {
             print("\(name): unavailable")
@@ -279,5 +309,11 @@ struct CodexUsageCommand {
             self.plan = usage.tierName
             self.windows = usage.windows
         }
+    }
+
+    private struct AntigravityStatus: Encodable {
+        let provider = "antigravity"
+        let account = "Antigravity (agy)"
+        let windows: [ProviderQuotaWindow]
     }
 }

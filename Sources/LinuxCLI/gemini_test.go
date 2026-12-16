@@ -145,3 +145,35 @@ func TestFetchGeminiStatusAnd401Refresh(t *testing.T) {
 		t.Fatalf("unexpected primary window: %+v", status.Windows[0])
 	}
 }
+
+func TestParseAntigravityUsage(t *testing.T) {
+	payload := []byte(`{
+		"status": "SUCCESS",
+		"command": {
+			"name": "usage",
+			"data": {
+				"groups": [{
+					"name": "Gemini Models",
+					"buckets": [
+						{"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.1137, "reset_time": "2099-01-02T00:00:00Z"},
+						{"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.711, "reset_time": "2099-01-01T05:00:00Z"}
+					]
+				}]
+			}
+		}
+	}`)
+
+	status, err := parseAntigravityUsage(payload)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if status.Provider != "antigravity" || len(status.Windows) != 2 {
+		t.Fatalf("unexpected status: %+v", status)
+	}
+	if status.Windows[0].Label != "5-hour" || status.Windows[0].Remaining != 71 {
+		t.Fatalf("unexpected first window: %+v", status.Windows[0])
+	}
+	if status.Windows[1].Label != "Weekly" || status.Windows[1].Remaining != 11 {
+		t.Fatalf("unexpected second window: %+v", status.Windows[1])
+	}
+}

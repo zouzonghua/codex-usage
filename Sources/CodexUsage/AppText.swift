@@ -68,6 +68,14 @@ struct AppText {
         self.value("当前 Gemini 使用中", "Currently used by Gemini")
     }
 
+    var antigravityTitle: String {
+        self.value("Antigravity (agy)", "Antigravity (agy)")
+    }
+
+    var antigravityLoginHint: String {
+        self.value("请先在终端运行 agy login 完成登录", "Run agy login in Terminal to authenticate first")
+    }
+
     var addAccount: String {
         self.value("添加账号…", "Add account…")
     }

@@ -49,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let geminiStore = GeminiAuthStore()
     private lazy var geminiCoordinator = GeminiAuthCoordinator(store: self.geminiStore)
     private let geminiClient = GeminiUsageClient()
+    private let antigravityClient = AntigravityUsageClient()
     private let updateChecker = CodexUpdateChecker()
     private var statusItem: NSStatusItem!
     private var language = CodexLanguage.load()
@@ -64,6 +65,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var selectedGeminiAccountID: String?
     private var geminiUsageByAccount: [String: GeminiUsage] = [:]
     private var geminiErrorByAccount: [String: CodexUsageError] = [:]
+    private var antigravityUsage: AntigravityUsage?
+    private var antigravityError: CodexUsageError?
     private var refreshTimer: Timer?
     private var clockTimer: Timer?
     private var refreshTask: Task<Void, Never>?
@@ -153,10 +156,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(self.providerMenuItem())
         menu.addItem(.separator())
 
-        if self.selectedProvider == .gemini {
-            self.appendGeminiMenuItems(to: menu)
-        } else {
+        switch self.selectedProvider {
+        case .codex:
             self.appendCodexMenuItems(to: menu)
+        case .gemini:
+            self.appendGeminiMenuItems(to: menu)
+        case .antigravity:
+            self.appendAntigravityMenuItems(to: menu)
         }
 
         menu.addItem(.separator())
@@ -284,6 +290,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(self.viewGeminiAccountUsageMenuItem())
         menu.addItem(self.switchGeminiAccountMenuItem())
         menu.addItem(self.manageGeminiAccountsMenuItem())
+    }
+
+    private func appendAntigravityMenuItems(to menu: NSMenu) {
+        menu.addItem(self.infoItem(title: self.text.antigravityTitle))
+        menu.addItem(.separator())
+
+        if let usage = self.antigravityUsage {
+            if usage.windows.isEmpty {
+                menu.addItem(self.infoItem(title: self.text.noUsage))
+            } else {
+                for window in usage.windows {
+                    menu.addItem(self.infoItem(title: self.text.providerWindow(window)))
+                }
+            }
+            menu.addItem(.separator())
+            menu.addItem(self.infoItem(title: self.text.updated(usage.fetchedAt)))
+        } else if self.refreshingAccountID == "antigravity" {
+            menu.addItem(self.infoItem(title: self.text.refreshing))
+        } else {
+            menu.addItem(self.infoItem(title: self.text.noUsage))
+        }
+        if let error = self.antigravityError {
+            menu.addItem(self.infoItem(title: self.text.errorMessage(error)))
+            if error == .unauthorized {
+                menu.addItem(self.infoItem(title: self.text.antigravityLoginHint))
+            }
+        }
+
+        let refreshItem = NSMenuItem(title: self.text.refresh, action: #selector(refreshMenuAction), keyEquivalent: "r")
+        refreshItem.target = self
+        menu.addItem(refreshItem)
     }
 
     private func providerMenuItem() -> NSMenuItem {
@@ -673,8 +710,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func refreshSelectedAccount(ifOlderThan minimumAge: TimeInterval? = nil) {
-        if self.selectedProvider == .gemini {
+        switch self.selectedProvider {
+        case .codex:
+            break
+        case .gemini:
             self.refreshSelectedGeminiAccount(ifOlderThan: minimumAge)
+            return
+        case .antigravity:
+            self.refreshAntigravity(ifOlderThan: minimumAge)
             return
         }
         guard self.accountOperationTask == nil, self.reloadAccounts(), let account = self.selectedAccount else {
@@ -754,6 +797,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard !Task.isCancelled, self.selectedAccount?.cacheKey == cacheKey,
                       self.refreshRequestID == requestID else { return }
                 self.errorByAccount[cacheKey] = self.codexError(error)
+            }
+        }
+    }
+
+    private func refreshAntigravity(ifOlderThan minimumAge: TimeInterval? = nil) {
+        guard self.accountOperationTask == nil else {
+            self.rebuildMenu()
+            return
+        }
+        if self.refreshingAccountID == "antigravity" {
+            return
+        }
+        if let minimumAge,
+           let usage = self.antigravityUsage,
+           Date().timeIntervalSince(usage.fetchedAt) < minimumAge
+        {
+            return
+        }
+        self.cancelRefresh()
+        let requestID = UUID()
+        self.refreshRequestID = requestID
+        self.refreshingAccountID = "antigravity"
+        self.antigravityError = nil
+        self.rebuildMenu()
+        let client = self.antigravityClient
+        self.refreshTask = Task { @MainActor in
+            defer {
+                if self.refreshRequestID == requestID {
+                    self.refreshingAccountID = nil
+                    self.refreshTask = nil
+                    self.refreshRequestID = nil
+                    self.rebuildMenu()
+                }
+            }
+            do {
+                let usage = try await client.fetchUsage()
+                try Task.checkCancellation()
+                guard self.selectedProvider == .antigravity,
+                      self.refreshRequestID == requestID
+                else { return }
+                self.antigravityUsage = usage
+                self.antigravityError = nil
+            } catch is CancellationError {
+            } catch {
+                guard !Task.isCancelled,
+                      self.selectedProvider == .antigravity,
+                      self.refreshRequestID == requestID
+                else { return }
+                self.antigravityError = self.codexError(error)
             }
         }
     }
@@ -1072,7 +1164,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func updateStatusIcon() {
-        if self.selectedProvider == .gemini {
+        switch self.selectedProvider {
+        case .antigravity:
+            self.statusItem.button?.image = CodexStatusIcon.image(
+                primaryRemaining: self.antigravityUsage?.primaryRemainingPercent,
+                weeklyRemaining: self.antigravityUsage?.secondaryRemainingPercent)
+            return
+        case .gemini:
             guard let account = self.selectedGeminiAccount,
                   let usage = self.geminiUsageByAccount[account.cacheKey]
             else {
@@ -1083,6 +1181,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 primaryRemaining: usage.primaryRemainingPercent,
                 weeklyRemaining: usage.secondaryRemainingPercent)
             return
+        case .codex:
+            break
         }
         guard let account = self.selectedAccount else {
             self.statusItem.button?.image = CodexStatusIcon.image(primaryRemaining: nil, weeklyRemaining: nil)

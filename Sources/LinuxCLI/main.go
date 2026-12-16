@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const helpText = `Usage: %s <command> [--provider codex|gemini]
+const helpText = `Usage: %s <command> [--provider codex|gemini|antigravity]
 
   status [--json]       Show quota for all accounts
   accounts              List account IDs; * marks the active login
@@ -26,7 +26,7 @@ const helpText = `Usage: %s <command> [--provider codex|gemini]
   help [command]        Show general or command-specific help
 
 Options:
-  -p, --provider <name> Provider to target: codex (default) or gemini
+  -p, --provider <name> Provider to target: codex (default), gemini, or antigravity
 
 For automation, use status --json and accounts to find switch IDs.
 `
@@ -95,8 +95,11 @@ func run(name string, args []string) error {
 	}
 	defer lock.Close()
 
-	if provider == "gemini" {
+	switch provider {
+	case "gemini":
 		return runGeminiCommand(s, args)
+	case "antigravity":
+		return runAntigravityCommand(args)
 	}
 
 	switch command {
@@ -163,8 +166,8 @@ func parseProviderFlag(args []string) (string, []string, error) {
 				return "", nil, errors.New("missing value for --provider; expected codex or gemini")
 			}
 			value := strings.ToLower(strings.TrimSpace(args[i+1]))
-			if value != "codex" && value != "gemini" {
-				return "", nil, errors.New("invalid provider; expected codex or gemini")
+			if value != "codex" && value != "gemini" && value != "antigravity" {
+				return "", nil, errors.New("invalid provider; expected codex, gemini, or antigravity")
 			}
 			provider = value
 			i++
@@ -172,8 +175,8 @@ func parseProviderFlag(args []string) (string, []string, error) {
 		}
 		if strings.HasPrefix(arg, "--provider=") {
 			value := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(arg, "--provider=")))
-			if value != "codex" && value != "gemini" {
-				return "", nil, errors.New("invalid provider; expected codex or gemini")
+			if value != "codex" && value != "gemini" && value != "antigravity" {
+				return "", nil, errors.New("invalid provider; expected codex, gemini, or antigravity")
 			}
 			provider = value
 			continue
