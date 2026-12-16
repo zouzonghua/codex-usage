@@ -9,20 +9,24 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
-const helpText = `Usage: %s <command>
+const helpText = `Usage: %s <command> [--provider codex|gemini]
 
   status [--json]       Show quota for all accounts
   accounts              List account IDs; * marks the active login
-  import [codex-home]   Save a ChatGPT login from auth.json
+  import [home-path]    Save a login from auth.json (or oauth_creds.json for gemini)
   login [--browser] [id]  Add or reauthorize a login
   remove <id>           Remove a saved login
   switch <id> [--close-codex]  Activate a saved login
   update [--beta] [--check]  Update this executable or check for a release
   --version             Print the installed version
   help [command]        Show general or command-specific help
+
+Options:
+  -p, --provider <name> Provider to target: codex (default) or gemini
 
 For automation, use status --json and accounts to find switch IDs.
 `
@@ -69,6 +73,15 @@ func run(name string, args []string) error {
 	if command == "update" {
 		return runUpdate(args[1:])
 	}
+	provider, commandArgs, err := parseProviderFlag(args)
+	if err != nil {
+		return err
+	}
+	if len(commandArgs) == 0 {
+		return errors.New("invalid command or arguments; run --help")
+	}
+	args = commandArgs
+	command = args[0]
 	if err := validateArgs(args); err != nil {
 		return err
 	}
@@ -81,6 +94,10 @@ func run(name string, args []string) error {
 		return err
 	}
 	defer lock.Close()
+
+	if provider == "gemini" {
+		return runGeminiCommand(s, args)
+	}
 
 	switch command {
 	case "status":
@@ -135,6 +152,36 @@ func run(name string, args []string) error {
 }
 
 func helpFlag(value string) bool { return value == "--help" || value == "-h" }
+
+func parseProviderFlag(args []string) (string, []string, error) {
+	provider := "codex"
+	var filtered []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--provider" || arg == "-p" {
+			if i+1 >= len(args) {
+				return "", nil, errors.New("missing value for --provider; expected codex or gemini")
+			}
+			value := strings.ToLower(strings.TrimSpace(args[i+1]))
+			if value != "codex" && value != "gemini" {
+				return "", nil, errors.New("invalid provider; expected codex or gemini")
+			}
+			provider = value
+			i++
+			continue
+		}
+		if strings.HasPrefix(arg, "--provider=") {
+			value := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(arg, "--provider=")))
+			if value != "codex" && value != "gemini" {
+				return "", nil, errors.New("invalid provider; expected codex or gemini")
+			}
+			provider = value
+			continue
+		}
+		filtered = append(filtered, arg)
+	}
+	return provider, filtered, nil
+}
 
 func validateArgs(args []string) error {
 	switch args[0] {

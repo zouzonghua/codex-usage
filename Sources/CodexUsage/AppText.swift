@@ -40,6 +40,34 @@ struct AppText {
         self.value("切换 Codex 账号", "Switch Codex account")
     }
 
+    var providerTitle: String {
+        self.value("供应商", "Provider")
+    }
+
+    var switchGeminiAccount: String {
+        self.value("切换 Gemini 账号", "Switch Gemini account")
+    }
+
+    var importCurrentGeminiAccount: String {
+        self.value("导入当前 Gemini 登录", "Import current Gemini login")
+    }
+
+    var currentGeminiAccount: String {
+        self.value("当前 Gemini 账号", "Current Gemini account")
+    }
+
+    var noGeminiAccount: String {
+        self.value("未找到 Gemini 账号", "No Gemini account found")
+    }
+
+    var geminiLoginHint: String {
+        self.value("请先在终端运行 gemini 完成登录", "Run gemini in Terminal to authenticate first")
+    }
+
+    var accountInUseGemini: String {
+        self.value("当前 Gemini 使用中", "Currently used by Gemini")
+    }
+
     var addAccount: String {
         self.value("添加账号…", "Add account…")
     }
@@ -59,6 +87,10 @@ struct AppText {
 
     func deleteAccountTitle(_ account: CodexAccount) -> String {
         self.value("删除账号 \(self.accountName(account))？", "Delete account \(self.accountName(account))?")
+    }
+
+    func deleteGeminiAccountTitle(_ account: GeminiAccount) -> String {
+        self.value("删除账号 \(self.geminiAccountName(account))？", "Delete account \(self.geminiAccountName(account))?")
     }
 
     var about: String {
@@ -172,6 +204,25 @@ struct AppText {
             return account.email
         }
         return URL(fileURLWithPath: account.homePath).lastPathComponent
+    }
+
+    func geminiAccountName(_ account: GeminiAccount) -> String {
+        if account.source == .system {
+            if !account.email.isEmpty {
+                return account.email
+            }
+            return self.currentGeminiAccount
+        }
+        if !account.email.isEmpty {
+            return account.email
+        }
+        return URL(fileURLWithPath: account.homePath).lastPathComponent
+    }
+
+    func providerWindow(_ window: ProviderQuotaWindow) -> String {
+        self.value(
+            "\(window.label) 额度：剩余 \(window.remainingPercent)% · \(self.resetDescription(window.resetAt))",
+            "\(window.label) quota: \(window.remainingPercent)% remaining · \(self.resetDescription(window.resetAt))")
     }
 
     func fiveHourQuota(_ window: CodexRateWindow?) -> String {
