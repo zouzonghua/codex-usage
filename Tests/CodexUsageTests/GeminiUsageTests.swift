@@ -89,4 +89,34 @@ struct GeminiUsageTests {
         #expect(activeCreds.accessToken == "token-a")
         #expect(store.loadAccounts().count == 2)
     }
+
+    @Test func decodesAntigravityUsageJSON() throws {
+        let payload = Data(#"""
+        {
+            "status": "SUCCESS",
+            "command": {
+                "name": "usage",
+                "data": {
+                    "groups": [
+                        {
+                            "name": "Gemini Models",
+                            "buckets": [
+                                {"id": "gemini-weekly", "window": "weekly", "remaining_fraction": 0.1137, "reset_time": "2099-01-02T00:00:00Z"},
+                                {"id": "gemini-5h", "window": "5h", "remaining_fraction": 0.711, "reset_time": "2099-01-01T05:00:00Z"}
+                            ]
+                        }
+                    ]
+                }
+            }
+        }
+        """#.utf8)
+
+        let usage = try AntigravityUsageClient.decodeUsageResponse(data: payload)
+
+        #expect(usage.windows.count == 2)
+        #expect(usage.windows[0].label == "5-hour")
+        #expect(usage.windows[0].remainingPercent == 71)
+        #expect(usage.windows[1].label == "Weekly")
+        #expect(usage.windows[1].remainingPercent == 11)
+    }
 }
