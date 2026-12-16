@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -180,19 +181,27 @@ func runAntigravityCommand(args []string) error {
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 		return cmd.Run()
 	case "status":
-		status, err := fetchAntigravityStatus()
-		if err != nil {
-			return err
-		}
 		if len(args) == 2 && args[1] == "--json" {
+			status, err := fetchAntigravityStatus()
+			if err != nil {
+				return err
+			}
 			return json.NewEncoder(os.Stdout).Encode(status)
 		}
-		fmt.Printf("* %s (system)\n", status.Account)
-		for _, w := range status.Windows {
-			fmt.Printf("  %s: %d%% remaining (resets: %s)\n", w.Label, w.Remaining, localResetTime(w.ResetAt))
-		}
-		return nil
+		return printAntigravityStatus(os.Stdout)
 	default:
 		return errors.New("unsupported command for provider antigravity; supported: status, accounts, login")
 	}
+}
+
+func printAntigravityStatus(output io.Writer) error {
+	status, err := fetchAntigravityStatus()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(output, "* %s (system)\n", status.Account)
+	for _, w := range status.Windows {
+		fmt.Fprintf(output, "  %s: %s %d%% remaining (%s)\n", w.Label, quotaProgressBar(w.Remaining), w.Remaining, formatResetIn(w.ResetAt, time.Now()))
+	}
+	return nil
 }

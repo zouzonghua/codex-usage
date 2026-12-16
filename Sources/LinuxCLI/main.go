@@ -73,7 +73,7 @@ func run(name string, args []string) error {
 	if command == "update" {
 		return runUpdate(args[1:])
 	}
-	provider, commandArgs, err := parseProviderFlag(args)
+	provider, explicitProvider, commandArgs, err := parseProviderFlag(args)
 	if err != nil {
 		return err
 	}
@@ -94,6 +94,10 @@ func run(name string, args []string) error {
 		return err
 	}
 	defer lock.Close()
+
+	if !explicitProvider && command == "status" && len(args) == 1 {
+		return printAllProviderStatuses(os.Stdout, s, usageClient)
+	}
 
 	switch provider {
 	case "gemini":
@@ -156,34 +160,37 @@ func run(name string, args []string) error {
 
 func helpFlag(value string) bool { return value == "--help" || value == "-h" }
 
-func parseProviderFlag(args []string) (string, []string, error) {
+func parseProviderFlag(args []string) (string, bool, []string, error) {
 	provider := "codex"
+	explicit := false
 	var filtered []string
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--provider" || arg == "-p" {
 			if i+1 >= len(args) {
-				return "", nil, errors.New("missing value for --provider; expected codex or gemini")
+				return "", false, nil, errors.New("missing value for --provider; expected codex, gemini, or antigravity")
 			}
 			value := strings.ToLower(strings.TrimSpace(args[i+1]))
 			if value != "codex" && value != "gemini" && value != "antigravity" {
-				return "", nil, errors.New("invalid provider; expected codex, gemini, or antigravity")
+				return "", false, nil, errors.New("invalid provider; expected codex, gemini, or antigravity")
 			}
 			provider = value
+			explicit = true
 			i++
 			continue
 		}
 		if strings.HasPrefix(arg, "--provider=") {
 			value := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(arg, "--provider=")))
 			if value != "codex" && value != "gemini" && value != "antigravity" {
-				return "", nil, errors.New("invalid provider; expected codex, gemini, or antigravity")
+				return "", false, nil, errors.New("invalid provider; expected codex, gemini, or antigravity")
 			}
 			provider = value
+			explicit = true
 			continue
 		}
 		filtered = append(filtered, arg)
 	}
-	return provider, filtered, nil
+	return provider, explicit, filtered, nil
 }
 
 func validateArgs(args []string) error {
@@ -313,12 +320,86 @@ func printAllStatuses(output io.Writer, s store, client *http.Client) error {
 	return nil
 }
 
+func quotaProgressBar(remaining int) string {
+	const width = 10
+	if remaining < 0 {
+		remaining = 0
+	} else if remaining > 100 {
+		remaining = 100
+	}
+	filled := (remaining*width + 50) / 100
+	return "[" + strings.Repeat("█", filled) + strings.Repeat("░", width-filled) + "]"
+}
+
+func printAllProviderStatuses(output io.Writer, s store, client *http.Client) error {
+	sections := 0
+	var errs []error
+
+	if accounts, err := s.listedAccounts(); err == nil && len(accounts) > 0 {
+		fmt.Fprintln(output, "== Codex ==")
+		if err := printAllStatuses(output, s, client); err != nil {
+			errs = append(errs, err)
+		}
+		sections++
+	}
+
+	g := newGeminiStore(s)
+	if accounts, err := g.listedAccounts(); err == nil && len(accounts) > 0 {
+		if sections > 0 {
+			fmt.Fprintln(output)
+		}
+		fmt.Fprintln(output, "== Gemini ==")
+		if err := printGeminiStatuses(output, g, client); err != nil {
+			errs = append(errs, err)
+		}
+		sections++
+	}
+
+	if _, err := findAgyExecutable(); err == nil {
+		if sections > 0 {
+			fmt.Fprintln(output)
+		}
+		fmt.Fprintln(output, "== Antigravity ==")
+		if err := printAntigravityStatus(output); err != nil {
+			fmt.Fprintf(output, "  Quota unavailable: %v\n", err)
+			errs = append(errs, err)
+		}
+		sections++
+	}
+
+	if sections == 0 {
+		_, err := parseLogin(nil)
+		return err
+	}
+	return errors.Join(errs...)
+}
+
 func printWindow(output io.Writer, name string, window *quotaWindow) {
 	if window == nil {
 		fmt.Fprintf(output, "%s: unavailable\n", name)
 		return
 	}
-	fmt.Fprintf(output, "%s: %d%% remaining (resets: %s)\n", name, window.Remaining, localResetTime(window.ResetAt))
+	fmt.Fprintf(output, "%s: %s %d%% remaining (%s)\n", name, quotaProgressBar(window.Remaining), window.Remaining, formatResetIn(window.ResetAt, time.Now()))
+}
+
+func formatResetIn(value string, now time.Time) string {
+	reset, err := time.Parse(time.RFC3339, value)
+	if err != nil || reset.IsZero() {
+		return "Resets unknown"
+	}
+	diff := reset.Sub(now)
+	if diff <= 0 {
+		return "Resets now"
+	}
+	totalMinutes := int(diff.Minutes())
+	if totalMinutes >= 24*60 {
+		days := totalMinutes / (24 * 60)
+		hours := (totalMinutes % (24 * 60)) / 60
+		return fmt.Sprintf("Resets in %dd %dh", days, hours)
+	}
+	hours := totalMinutes / 60
+	minutes := totalMinutes % 60
+	return fmt.Sprintf("Resets in %dh %dm", hours, minutes)
 }
 
 func localResetTime(value string) string {

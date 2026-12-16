@@ -717,40 +717,45 @@ func runGeminiCommand(codexStore store, args []string) error {
 			}
 			return json.NewEncoder(os.Stdout).Encode(status)
 		}
-		accounts, err := g.listedAccounts()
+		return printGeminiStatuses(os.Stdout, g, usageClient)
+	}
+	return nil
+}
+
+func printGeminiStatuses(output io.Writer, g geminiStore, client *http.Client) error {
+	accounts, err := g.listedAccounts()
+	if err != nil {
+		return err
+	}
+	if len(accounts) == 0 {
+		_, err := parseGeminiLogin(nil, nil)
+		return err
+	}
+	failed := 0
+	for index, account := range accounts {
+		if index > 0 {
+			fmt.Fprintln(output)
+		}
+		fmt.Fprintf(output, "%s %s (%s)\n", accountMarker(account.id), account.label(account.id), account.id)
+		credsPath := g.profileCredsPath(account.id)
+		if account.id == "system" {
+			credsPath = g.activeCredsPath()
+		}
+		status, err := quotaForGeminiLogin(g, credsPath, account.geminiLogin, client, geminiDefaultBaseURL, geminiTokenEndpoint, discoverGeminiOAuthConfig)
 		if err != nil {
-			return err
+			fmt.Fprintf(output, "  Quota unavailable: %v\n", err)
+			failed++
+			continue
 		}
-		if len(accounts) == 0 {
-			_, err := parseGeminiLogin(nil, nil)
-			return err
+		if status.Plan != "" {
+			fmt.Fprintf(output, "  Plan: %s\n", status.Plan)
 		}
-		failed := 0
-		for index, account := range accounts {
-			if index > 0 {
-				fmt.Println()
-			}
-			fmt.Printf("%s %s (%s)\n", accountMarker(account.id), account.label(account.id), account.id)
-			credsPath := g.profileCredsPath(account.id)
-			if account.id == "system" {
-				credsPath = g.activeCredsPath()
-			}
-			status, err := quotaForGeminiLogin(g, credsPath, account.geminiLogin, usageClient, geminiDefaultBaseURL, geminiTokenEndpoint, discoverGeminiOAuthConfig)
-			if err != nil {
-				fmt.Printf("  Quota unavailable: %v\n", err)
-				failed++
-				continue
-			}
-			if status.Plan != "" {
-				fmt.Printf("  Plan: %s\n", status.Plan)
-			}
-			for _, w := range status.Windows {
-				fmt.Printf("  %s: %d%% remaining (resets: %s)\n", w.Label, w.Remaining, localResetTime(w.ResetAt))
-			}
+		for _, w := range status.Windows {
+			fmt.Fprintf(output, "  %s: %s %d%% remaining (%s)\n", w.Label, quotaProgressBar(w.Remaining), w.Remaining, formatResetIn(w.ResetAt, time.Now()))
 		}
-		if failed != 0 {
-			return fmt.Errorf("quota unavailable for %d of %d Gemini accounts", failed, len(accounts))
-		}
+	}
+	if failed != 0 {
+		return fmt.Errorf("quota unavailable for %d of %d Gemini accounts", failed, len(accounts))
 	}
 	return nil
 }
