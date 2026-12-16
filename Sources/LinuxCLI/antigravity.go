@@ -490,9 +490,16 @@ func fetchAntigravityStatusForAccount(a antigravityStore, account savedAntigravi
 	}
 	defer os.RemoveAll(tempHome)
 
-	stagedTokenPath := filepath.Join(tempHome, ".gemini", "antigravity-cli", agyTokenFileName)
+	agyDir := filepath.Join(tempHome, ".gemini", "antigravity-cli")
+	stagedTokenPath := filepath.Join(agyDir, agyTokenFileName)
 	if err := writeAuth(stagedTokenPath, account.tokenData, nil); err != nil {
 		return antigravityStatus{}, err
+	}
+	// agy requires settings.json / session marker alongside the token file to recognize login state.
+	for _, extra := range []string{"antigravity-oauth-token-unified-session", "settings.json"} {
+		if extraData, readErr := readAuth(filepath.Join(a.activeHome, extra)); readErr == nil && extraData != nil {
+			_ = writeAuth(filepath.Join(agyDir, extra), extraData, nil)
+		}
 	}
 
 	status, updatedToken, err := fetchAntigravityStatus(tempHome)
