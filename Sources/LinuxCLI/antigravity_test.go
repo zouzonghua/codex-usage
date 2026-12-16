@@ -244,6 +244,59 @@ func TestIndentWriter(t *testing.T) {
 	}
 }
 
+func TestResolveProviderForAccountIDAndAllAccounts(t *testing.T) {
+	root := t.TempDir()
+	codexHome := filepath.Join(root, "codex-home")
+	agyHome := filepath.Join(root, "agy-home")
+	appRoot := filepath.Join(root, "store")
+	if err := os.MkdirAll(codexHome, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(agyHome, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ANTIGRAVITY_HOME", agyHome)
+
+	s := store{root: appRoot, active: filepath.Join(codexHome, "auth.json")}
+	codexSaved, err := parseLogin([]byte(`{"tokens":{"access_token":"header.eyJlbWFpbCI6ImNvZGV4QGV4YW1wbGUuY29tIn0.sig","account_id":"ws1"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	codexID, err := s.archive(codexSaved)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a := newAntigravityStore(s)
+	agySaved, err := parseAntigravityLogin([]byte(`{"id_token_email":"agy@example.com","token":"t2"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	agyID, err := a.archive(agySaved)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := resolveProviderForAccountID(s, a, codexID); err != nil || got != "codex" {
+		t.Fatalf("expected codex for %s, got %q err=%v", codexID, got, err)
+	}
+	if got, err := resolveProviderForAccountID(s, a, agyID); err != nil || got != "antigravity" {
+		t.Fatalf("expected antigravity for %s, got %q err=%v", agyID, got, err)
+	}
+	if _, err := resolveProviderForAccountID(s, a, "missing-id"); err == nil {
+		t.Fatalf("expected error for unknown account ID")
+	}
+
+	var out bytes.Buffer
+	if err := printAllProviderAccounts(&out, s); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	if !strings.Contains(text, "Codex\n") || !strings.Contains(text, "Antigravity\n") || !strings.Contains(text, agyID) {
+		t.Fatalf("unexpected aggregated accounts output:\n%s", text)
+	}
+}
+
 func TestSelectLoginProvider(t *testing.T) {
 	var out bytes.Buffer
 	got, err := selectLoginProvider(strings.NewReader("1\n"), &out)

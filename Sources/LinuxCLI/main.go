@@ -99,6 +99,16 @@ func run(name string, args []string) error {
 	if !explicitProvider && command == "status" && len(args) == 1 {
 		return printAllProviderStatuses(os.Stdout, s, usageClient)
 	}
+	if !explicitProvider && command == "accounts" && len(args) == 1 {
+		return printAllProviderAccounts(os.Stdout, s)
+	}
+	if !explicitProvider && (command == "switch" || command == "remove") && len(args) == 2 {
+		resolved, err := resolveProviderForAccountID(s, newAntigravityStore(s), args[1])
+		if err != nil {
+			return err
+		}
+		provider = resolved
+	}
 	if !explicitProvider && command == "login" {
 		selected, err := selectLoginProvider(os.Stdin, os.Stdout)
 		if err != nil {
@@ -122,7 +132,7 @@ func run(name string, args []string) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(status)
 	case "accounts":
-		return printAccounts(s)
+		return printAccounts(os.Stdout, s)
 	case "import":
 		path := s.active
 		if len(args) == 2 {
@@ -281,7 +291,7 @@ func accountMarker(id string) string {
 	return " "
 }
 
-func printAccounts(s store) error {
+func printAccounts(output io.Writer, s store) error {
 	accounts, err := s.listedAccounts()
 	if err != nil {
 		return err
@@ -291,7 +301,48 @@ func printAccounts(s store) error {
 		if account.id == "system" {
 			label = "current"
 		}
-		fmt.Printf("%s %s\t%s\n", accountMarker(account.id), account.id, account.label(label))
+		fmt.Fprintf(output, "%s %s\t%s\n", accountMarker(account.id), account.id, account.label(label))
+	}
+	return nil
+}
+
+func resolveProviderForAccountID(s store, a antigravityStore, id string) (string, error) {
+	if id == "system" {
+		return "codex", nil
+	}
+	inCodex := s.switchTargetAvailable(id) == nil
+	inAgy := a.switchTargetAvailable(id) == nil
+	switch {
+	case inCodex && inAgy:
+		return "", errors.New("account ID matches multiple providers; pass -p codex or -p antigravity")
+	case inAgy:
+		return "antigravity", nil
+	case inCodex:
+		return "codex", nil
+	default:
+		return "", errors.New("unknown account ID; run accounts to list IDs")
+	}
+}
+
+func printAllProviderAccounts(output io.Writer, s store) error {
+	sections := 0
+	if accounts, err := s.listedAccounts(); err == nil && len(accounts) > 0 {
+		printSectionHeader(output, "Codex")
+		if err := printAccounts(newIndentWriter(output, "  "), s); err != nil {
+			return err
+		}
+		sections++
+	}
+	a := newAntigravityStore(s)
+	if accounts, err := a.listedAccounts(); err == nil && len(accounts) > 0 {
+		if sections > 0 {
+			fmt.Fprintln(output)
+		}
+		printSectionHeader(output, "Antigravity")
+		if err := printAntigravityAccounts(newIndentWriter(output, "  "), a); err != nil {
+			return err
+		}
+		sections++
 	}
 	return nil
 }
