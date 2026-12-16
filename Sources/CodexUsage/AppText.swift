@@ -72,6 +72,22 @@ struct AppText {
         self.value("Antigravity (agy)", "Antigravity (agy)")
     }
 
+    var switchAntigravityAccount: String {
+        self.value("切换 Antigravity 账号", "Switch Antigravity account")
+    }
+
+    var importCurrentAntigravityAccount: String {
+        self.value("导入当前 Antigravity 登录", "Import current Antigravity login")
+    }
+
+    var noAntigravityAccount: String {
+        self.value("未找到 Antigravity 账号", "No Antigravity account found")
+    }
+
+    var accountInUseAntigravity: String {
+        self.value("当前 Antigravity 使用中", "Currently used by Antigravity")
+    }
+
     var antigravityLoginHint: String {
         self.value("请先在终端运行 agy login 完成登录", "Run agy login in Terminal to authenticate first")
     }
@@ -99,6 +115,10 @@ struct AppText {
 
     func deleteGeminiAccountTitle(_ account: GeminiAccount) -> String {
         self.value("删除账号 \(self.geminiAccountName(account))？", "Delete account \(self.geminiAccountName(account))?")
+    }
+
+    func deleteAntigravityAccountTitle(_ account: AntigravityAccount) -> String {
+        self.value("删除账号 \(account.displayName)？", "Delete account \(account.displayName)?")
     }
 
     var about: String {
