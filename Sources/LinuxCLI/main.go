@@ -13,11 +13,11 @@ import (
 	"time"
 )
 
-const helpText = `Usage: %s <command> [--provider codex|gemini|antigravity]
+const helpText = `Usage: %s <command> [--provider codex|antigravity]
 
   status [--json]       Show quota for all accounts
   accounts              List account IDs; * marks the active login
-  import [home-path]    Save a login from auth.json (or oauth_creds.json for gemini)
+  import [home-path]    Save a login from auth.json (or agy token dir)
   login [--browser] [id]  Add or reauthorize a login
   remove <id>           Remove a saved login
   switch <id> [--close-codex]  Activate a saved login
@@ -26,7 +26,7 @@ const helpText = `Usage: %s <command> [--provider codex|gemini|antigravity]
   help [command]        Show general or command-specific help
 
 Options:
-  -p, --provider <name> Provider to target: codex (default), gemini, or antigravity
+  -p, --provider <name> Provider to target: codex (default) or antigravity
 
 For automation, use status --json and accounts to find switch IDs.
 `
@@ -99,10 +99,7 @@ func run(name string, args []string) error {
 		return printAllProviderStatuses(os.Stdout, s, usageClient)
 	}
 
-	switch provider {
-	case "gemini":
-		return runGeminiCommand(s, args)
-	case "antigravity":
+	if provider == "antigravity" {
 		return runAntigravityCommand(s, args)
 	}
 
@@ -168,11 +165,11 @@ func parseProviderFlag(args []string) (string, bool, []string, error) {
 		arg := args[i]
 		if arg == "--provider" || arg == "-p" {
 			if i+1 >= len(args) {
-				return "", false, nil, errors.New("missing value for --provider; expected codex, gemini, or antigravity")
+				return "", false, nil, errors.New("missing value for --provider; expected codex or antigravity")
 			}
 			value := strings.ToLower(strings.TrimSpace(args[i+1]))
-			if value != "codex" && value != "gemini" && value != "antigravity" {
-				return "", false, nil, errors.New("invalid provider; expected codex, gemini, or antigravity")
+			if value != "codex" && value != "antigravity" {
+				return "", false, nil, errors.New("invalid provider; expected codex or antigravity")
 			}
 			provider = value
 			explicit = true
@@ -181,8 +178,8 @@ func parseProviderFlag(args []string) (string, bool, []string, error) {
 		}
 		if strings.HasPrefix(arg, "--provider=") {
 			value := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(arg, "--provider=")))
-			if value != "codex" && value != "gemini" && value != "antigravity" {
-				return "", false, nil, errors.New("invalid provider; expected codex, gemini, or antigravity")
+			if value != "codex" && value != "antigravity" {
+				return "", false, nil, errors.New("invalid provider; expected codex or antigravity")
 			}
 			provider = value
 			explicit = true
@@ -338,18 +335,6 @@ func printAllProviderStatuses(output io.Writer, s store, client *http.Client) er
 	if accounts, err := s.listedAccounts(); err == nil && len(accounts) > 0 {
 		fmt.Fprintln(output, "== Codex ==")
 		if err := printAllStatuses(output, s, client); err != nil {
-			errs = append(errs, err)
-		}
-		sections++
-	}
-
-	g := newGeminiStore(s)
-	if accounts, err := g.listedAccounts(); err == nil && len(accounts) > 0 {
-		if sections > 0 {
-			fmt.Fprintln(output)
-		}
-		fmt.Fprintln(output, "== Gemini ==")
-		if err := printGeminiStatuses(output, g, client); err != nil {
 			errs = append(errs, err)
 		}
 		sections++

@@ -21,10 +21,16 @@ import (
 
 const agyTokenFileName = "antigravity-oauth-token-unified"
 
+type antigravityWindow struct {
+	Label     string `json:"label"`
+	Remaining int    `json:"remainingPercent"`
+	ResetAt   string `json:"resetAt,omitempty"`
+}
+
 type antigravityStatus struct {
-	Provider string         `json:"provider"`
-	Account  string         `json:"account"`
-	Windows  []geminiWindow `json:"windows"`
+	Provider string              `json:"provider"`
+	Account  string              `json:"account"`
+	Windows  []antigravityWindow `json:"windows"`
 }
 
 type antigravityLogin struct {
@@ -411,7 +417,7 @@ func parseAntigravityUsage(data []byte) (antigravityStatus, error) {
 	status := antigravityStatus{
 		Provider: "antigravity",
 		Account:  "Antigravity (agy)",
-		Windows:  make([]geminiWindow, 0, len(raw)),
+		Windows:  make([]antigravityWindow, 0, len(raw)),
 	}
 	for _, b := range raw {
 		label := b.window
@@ -424,7 +430,7 @@ func parseAntigravityUsage(data []byte) (antigravityStatus, error) {
 		if multiGroup && b.groupName != "" {
 			label = fmt.Sprintf("%s (%s)", b.groupName, label)
 		}
-		status.Windows = append(status.Windows, geminiWindow{
+		status.Windows = append(status.Windows, antigravityWindow{
 			Label:     label,
 			Remaining: int(b.fraction*100 + 0.5),
 			ResetAt:   b.resetAt,
